@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by run-shot.sh and run-behaviour.sh, inside the Rust container: a desktop session in a virtual display, with
 # the accessibility bus and the window's catalogs, font and theme. `session_up THEME`, then `mock_up SCENARIO` and
 # `app_up ARGUMENTS...` as often as wanted, `app_down` and `mock_down` after each.

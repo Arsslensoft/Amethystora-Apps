@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 atspi wait 10 "A link" >/dev/null
 atspi click "A link"
 sleep 0.6
