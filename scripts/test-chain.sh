@@ -15,6 +15,8 @@ build=.github/workflows/build-apps.yml
 # The body of one job of a workflow, and of one of its steps
 job() { awk -v job="  $2:" '$0 == job {p=1; next} /^  [a-z]/{p=0} p' "$1"; }
 
+# cosign asks a terminal for the key's password unless it is told there is none, and takes /dev/null for a terminal
+! grep -rnE '(^|[^"] )cosign sign(-blob)? ' scripts/publish.sh | grep -vE '^[^:]+:[0-9]+: *#' || fail "every cosign sign says COSIGN_PASSWORD, or the publish stops there"
 # The layer's signature carries its name and the Fedora release, and is verified with them, before the tag moves
 grep -q 'cosign sign .*-a "org.amethystora.layer=' scripts/publish.sh || fail "publish.sh does not sign with the layer's annotation"
 signed="$(grep -n '^cosign verify .*-a "org.amethystora.layer=' scripts/publish.sh | cut -d: -f1)"
