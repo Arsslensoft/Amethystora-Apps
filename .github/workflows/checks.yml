@@ -2,7 +2,7 @@ name: Checks
 
 # The quick checks a pull request has to pass before it merges: pre-commit and ShellCheck on the files the change
 # touches, actionlint on the workflows, the pull request's title, the dependencies the change brings in, every commit
-# signed off (DCO), and what the change adds to the workflows' and the secrets' risk. They hold no secret and write
+# signed off (DCO), the crates' licences, and what the change adds to the workflows', the secrets' and the crates' risk. They hold no secret and write
 # nothing, so a fork's pull request runs them as any other does. The main ruleset requires the jobs by name: keep them.
 
 on:
@@ -74,6 +74,9 @@ jobs:
           "${RUNNER_TEMP}/actionlint" -shellcheck= \
             -format '{{range $err := .}}::error file={{$err.Filepath}},line={{$err.Line}},col={{$err.Column}}::{{$err.Message}}\n{{end}}'
 
+      - name: The publishing chain
+        run: bash scripts/test-chain.sh
+
   # A merge group's title is the queue's own, and its pull requests were checked already
   title:
     name: Title
@@ -118,8 +121,24 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/check-dco.sh "$(git merge-base "${BASE}" "${HEAD}")" "${HEAD}"
 
-  # What the change adds: a workflow finding zizmor does not make on the branch it starts from, and a secret in one
-  # of its commits. What main has already is a change of its own, and only said here
+  # The licences and sources of the crates built into the apps (apps/deny.toml)
+  licences:
+    name: Licences
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/install-cargo-deny
+
+      - name: The apps' crates
+        run: cargo-deny --manifest-path apps/Cargo.toml --locked check licenses bans sources
+
+  # What the change adds: a workflow finding zizmor does not make on the branch it starts from, a secret in one of its
+  # commits, and a crate with a known advisory. What main has already is a change of its own, and only said here
   security:
     name: Security
     runs-on: ubuntu-26.04
@@ -161,3 +180,17 @@ jobs:
           echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
           tar -xzf "${archive}" -C "${RUNNER_TEMP}" gitleaks
           "${RUNNER_TEMP}/gitleaks" git --log-opts="${BASE}..HEAD" --redact --no-banner --exit-code 1 .
+
+      - uses: ./.github/actions/install-cargo-deny
+
+      # Blocking only for a change to the crates: an advisory against a crate main already has is fixed on its own
+      - name: The apps' crates against RustSec's advisories
+        env:
+          BASE: ${{ steps.range.outputs.base }}
+        run: |
+          cargo-deny --manifest-path apps/Cargo.toml --locked check advisories && exit 0
+          if git diff --quiet "${BASE}" HEAD -- apps/Cargo.lock; then
+            echo "::warning title=RustSec::A crate main already has is named in an advisory (above): not this change's doing"
+            exit 0
+          fi
+          exit 1

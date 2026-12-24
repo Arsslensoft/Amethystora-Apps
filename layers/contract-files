@@ -1,0 +1,14 @@
+# What the apps' tests read of Amethystora, under system_files/shared at the commit versions.yml names: the palette's
+# checks and the themes (Control's contrast), the watcher's list of credential files and vault.just (the Vault's), the
+# shipped plugins and their examples (the plugin host's), the PAM files (the PAM module's), the table of the agents'
+# folders (the sandbox's), every justfile (the agent's never list) and the skill's map of features. A test that reads
+# another file of system_files needs its line here.
+/system_files/shared/etc/pam.d/
+/system_files/shared/usr/lib/amethystora/theme/palette.awk
+/system_files/shared/usr/share/amethystora/agent-paths
+/system_files/shared/usr/share/amethystora/agents/skills/
+/system_files/shared/usr/share/amethystora/credential-files
+/system_files/shared/usr/share/amethystora/just/
+/system_files/shared/usr/share/amethystora/plugin-examples/
+/system_files/shared/usr/share/amethystora/plugins/
+/system_files/shared/usr/share/amethystora/themes/

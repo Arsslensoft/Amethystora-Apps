@@ -1,0 +1,28 @@
+name: Install cargo-deny
+description: >-
+  Installs a pinned release of cargo-deny into /usr/local/bin, for the Checks workflow's crates (apps/deny.toml).
+  CARGO_DENY_SHA256 is the SHA-256 of the release's .sha256 file, not of the tarball: that file holds the tarball's
+  SHA-256 alone, with no file name, and for such a file Renovate's github-release-attachments datasource digests the
+  file itself. Pinning the file's digest pins the tarball's through it, and is the value Renovate bumps it to
+  (.github/renovate.json5).
+
+runs:
+  using: composite
+  steps:
+    - name: Install cargo-deny
+      shell: bash
+      env:
+        CARGO_DENY_VERSION: 0.22.3
+        CARGO_DENY_SHA256: 0663e0b464dfd6a1a04dca5d43bf60ab73272fd335761499ba8346faee27c0d0
+      run: |
+        name="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+        archive="${RUNNER_TEMP}/cargo-deny.tar.gz"
+        url="https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${name}.tar.gz"
+        curl --fail --retry 3 --retry-all-errors -sSL -o "${archive}.sha256" "${url}.sha256"
+        echo "${CARGO_DENY_SHA256}  ${archive}.sha256" | sha256sum -c -
+        curl --fail --retry 3 --retry-all-errors -sSL -o "${archive}" "${url}"
+        tarball_sha256="$(cut -c1-64 "${archive}.sha256")"
+        echo "${tarball_sha256}  ${archive}" | sha256sum -c -
+        sudo tar -xzf "${archive}" -C /usr/local/bin --strip-components=1 "${name}/cargo-deny"
+        rm -f "${archive}" "${archive}.sha256"
+        cargo-deny --version

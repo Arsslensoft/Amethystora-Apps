@@ -9,6 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/Arsslensoft/Amethystora-Apps/actions/workflows/checks.yml"><img alt="Checks" src="https://github.com/Arsslensoft/Amethystora-Apps/actions/workflows/checks.yml/badge.svg?event=merge_group"></a>
+  <a href="https://github.com/Arsslensoft/Amethystora-Apps/actions/workflows/publish.yml"><img alt="Publish Apps" src="https://github.com/Arsslensoft/Amethystora-Apps/actions/workflows/publish.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/Arsslensoft/Amethystora-Apps/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/Arsslensoft/Amethystora-Apps/actions/workflows/codeql.yml/badge.svg?branch=main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/Arsslensoft/Amethystora-Apps"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/Arsslensoft/Amethystora-Apps/badge"></a>
   <br>
@@ -28,10 +29,60 @@ every commit.
 > [!NOTE]
 > The move out of the Amethystora repository is under way. Until it is done, Amethystora still builds these itself.
 
+## What is here
+
+- [`apps/`](apps): the workspace. One program holds every window (the Manual, Security, Updates, Notes, Logs, Backups,
+  Control, Phone, the Shelf, Trim, Help and the Vault); the services, the agent's tools, the plugin host, the PAM module and
+  the glass's paint are programs and libraries of their own.
+- What the apps are translated into stays in
+  [Amethystora](https://github.com/Arsslensoft/Amethystora) (`system_files/shared/usr/lib/amethystora-<app>`), with the
+  launchers and the manual, whose words are in the same lists.
+
+## What is published
+
+One image, `ghcr.io/arsslensoft/amethystora-layer-apps`, which is not one to run:
+
+| Folder | What is in it |
+|---|---|
+| `out/` | the programs, the agent's model and the crates' licences, which Amethystora's build installs |
+| `usr/` | the Node that Amethystora's image tests run on |
+| `apps/` | the sources the programs were built from, which the image tests read |
+| `contract/` | the tests that compare the apps with Amethystora's own files, to be run again on each image's |
+
+```bash
+skopeo inspect docker://ghcr.io/arsslensoft/amethystora-layer-apps:45 | jq '.Labels["org.amethystora.apps"] | fromjson'
+```
+
+## How it is built
+
+[`plan.sh`](scripts/plan.sh) resolves the base image to a digest and checks it against Universal Blue's key, and
+[`inputs.sh`](scripts/inputs.sh) fetches the agent's model and the files of Amethystora's that the tests read, at the commit
+[`versions.yml`](versions.yml) names. Then [`build-apps.sh`](build_files/build-apps.sh) runs twice at the same time: once for
+every crate's tests, once for the programs. [`layer.sh`](scripts/layer.sh) puts the two together, so a layer exists only
+if every test passed.
+
+- **Pull requests and the merge queue** do all of that and publish nothing.
+- **`main`** also signs and publishes it, whenever something it is made from changes and every Monday.
+- **Amethystora** then proposes the new layer in a pull request of its own, whose tests decide whether it is taken.
+
+To build it on your own machine, as root, with [cosign](https://docs.sigstore.dev), skopeo, jq and podman:
+
+```bash
+scripts/plan.sh > /tmp/plan.json && scripts/inputs.sh
+sudo scripts/build.sh /tmp/plan.json tests /tmp/halves/tests.tar
+sudo scripts/build.sh /tmp/plan.json programs /tmp/halves/programs.tar
+sudo scripts/layer.sh /tmp/plan.json /tmp/halves
+```
+
 ## Signatures
 
 What is published from here is signed with this repository's own [cosign](https://docs.sigstore.dev) key, whose public
-half is [`cosign.pub`](cosign.pub). It is not the key Amethystora's images are signed with.
+half is [`cosign.pub`](cosign.pub). It is not the key Amethystora's images are signed with. Each signature names what it was
+made for in the annotation `org.amethystora.layer`:
+
+```bash
+cosign verify --key cosign.pub -a org.amethystora.layer=amethystora-layer-apps:45 ghcr.io/arsslensoft/amethystora-layer-apps:45
+```
 
 ## Contributing and security
 

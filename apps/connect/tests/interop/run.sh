@@ -19,8 +19,9 @@ command -v docker.exe >/dev/null && DOCKER=docker.exe
 export MSYS_NO_PATHCONV=1
 HOST_DIR="$HERE"
 command -v cygpath >/dev/null && HOST_DIR="$(cygpath -m "$HERE")"
-# The image's own settings schema, compiled in the container, so that the real GSettings path is the one tried
-SCHEMAS="$HERE/../../../../system_files/shared/usr/share/glib-2.0/schemas"
+# The image's own settings schema, compiled in the container, so that the real GSettings path is the one tried: from a
+# checkout of Amethystora, beside this one unless AMETHYSTORA names another
+SCHEMAS="${AMETHYSTORA:-$HERE/../../../../../Amethystora}/system_files/shared/usr/share/glib-2.0/schemas"
 command -v cygpath >/dev/null && SCHEMAS="$(cygpath -m "$(cd "$SCHEMAS" && pwd)")"
 NET=amethystora-connect-test
 OUT="${OUT:-$(mktemp -d)}"

@@ -1,0 +1,9 @@
+# What the apps are built for and tested against. Data and nothing else: scripts/plan.sh holds each value to its shape.
+#
+# fedora: the Fedora release of the base image the apps are built on. It moves by hand, once Universal Blue publishes
+#   silverblue-main for the new one.
+# amethystora: the commit of https://github.com/Arsslensoft/Amethystora whose files the apps are compared with
+#   (layers/contract-files). Renovate moves it along main once a week. A change that needs both repositories names the
+#   commit of its pull request there: CONTRIBUTING.md, "A change in both repositories".
+fedora: "45"
+amethystora: "051e77a816be22289f6fe52e2178b69e73b911ae"

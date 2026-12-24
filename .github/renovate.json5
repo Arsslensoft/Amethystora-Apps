@@ -55,6 +55,34 @@
       depNameTemplate: 'zizmor',
       datasourceTemplate: 'pypi',
     },
+    // The cargo-deny release the Checks workflow checks the crates with (.github/actions/install-cargo-deny).
+    // Its digest is the SHA-256 of the release's .sha256 file, which holds the tarball's SHA-256 with no file
+    // name: for such a file this datasource digests the file itself, so the action checks the tarball through it.
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^\\.github/actions/install-cargo-deny/action\\.yml$/',
+      ],
+      matchStrings: [
+        'CARGO_DENY_VERSION: (?<currentValue>\\S+)\\s+CARGO_DENY_SHA256: (?<currentDigest>[a-f0-9]{64})',
+      ],
+      depNameTemplate: 'EmbarkStudios/cargo-deny',
+      datasourceTemplate: 'github-release-attachments',
+    },
+    // The commit of Amethystora whose files the tests compare the apps with (versions.yml)
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^versions\\.yml$/',
+      ],
+      matchStrings: [
+        'amethystora: "(?<currentDigest>[a-f0-9]{40})"',
+      ],
+      currentValueTemplate: 'main',
+      depNameTemplate: 'amethystora',
+      packageNameTemplate: 'https://github.com/Arsslensoft/Amethystora',
+      datasourceTemplate: 'git-refs',
+    },
     // The Renovate image validate-renovate.yml checks this file with, pinned
     // by digest so that it runs exactly the release named there.
     {
@@ -90,6 +118,29 @@
     {
       "matchDepNames": ["registry.fedoraproject.org/fedora", "fedora"],
       "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    // Amethystora's own commit follows main once a week, in a pull request of its own: a file changed there that the
+    // apps disagree with holds back nothing else. It has no release to wait three days after
+    {
+      "matchDepNames": ["amethystora"],
+      "groupName": "amethystora",
+      "groupSlug": "amethystora",
+      "minimumReleaseAge": null,
+      "schedule": ["before 6am on monday"]
+    },
+    // Held on purpose, so never in the one pull request, where a single update that cannot build holds back every other.
+    // Matched by name: a 0.x crate's breaking release is a "minor" update to Renovate. sha2-010 is sha2 0.10 under another
+    // name, for opaque-ke's Sha512, beside the workspace's sha2; foreign-types moves with the openssl crate's (0.3), whose
+    // ForeignTypeRef vault-core uses
+    {
+      "matchDepNames": ["sha2-010", "foreign-types"],
+      "enabled": false
+    },
+    // libbpf-rs and libbpf-sys are pinned exactly, to the libbpf Fedora ships (build-apps.sh checks they agree), and move
+    // by hand with the sensor's code
+    {
+      "matchDepNames": ["libbpf-rs", "libbpf-sys"],
       "enabled": false
     },
     // cosign-installer stays on v3. v4 installs cosign v3, which stores signatures as OCI referrers, while Amethystora

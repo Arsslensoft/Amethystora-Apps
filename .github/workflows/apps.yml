@@ -1,0 +1,68 @@
+name: Apps
+
+# The apps built and tested for a pull request and in the merge queue, and published nowhere. A change that nothing of the
+# layer is made from (the documentation, the other workflows) builds none, and the one check the main ruleset requires,
+# Apps, passes for it.
+
+on:
+  pull_request:
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changed:
+    name: What changed
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      apps: ${{ steps.changed.outputs.apps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Look for a file the layer is made from
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          files="$(git diff --name-only "$(git merge-base "${BASE}" HEAD)" HEAD)"
+          # publish.yml's paths, and the workflow that runs the build
+          if grep -E '^(apps|build_files|keys|layers|scripts)/|^versions\.yml$|^\.github/workflows/(build-apps|apps)\.yml$' <<<"${files}"; then
+            echo "apps=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nothing of the layer is made from what this changes: nothing to build"
+            echo "apps=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build
+    needs: [changed]
+    if: needs.changed.outputs.apps == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-apps.yml
+
+  # The one check to require
+  apps:
+    name: Apps
+    needs: [changed, build]
+    if: always()
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - name: The apps were built and tested, or did not have to be
+        env:
+          CHANGED: ${{ needs.changed.result }}/${{ needs.changed.outputs.apps }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "What changed: ${CHANGED}. Build: ${BUILD}"
+          [[ "${CHANGED} ${BUILD}" == "success/true success" || "${CHANGED} ${BUILD}" == "success/false skipped" ]]

@@ -1,0 +1,15 @@
+# The tests that compare the apps with Amethystora's own files: the package, its test target (lib, or a file of tests/)
+# and the start of the tests' names. They run here against the commit versions.yml names, and their programs travel in
+# the layer (/contract), so that every image build runs them again against the files it ships.
+amethystora-agent-tools	lib	agents::tests::the_shipped
+amethystora-agent-tools	lib	sandbox::tests::the_shipped
+amethystora-agent-tools	lib	never::tests::
+amethystora-agent-tools	lib	recipe_helpers::
+amethystora-control-core	lib	contrast::tests::the_checks_are_palette_awks
+amethystora-pam-any	lib	setup::tests::polkit_1_mirrors
+amethystora-pam-any	lib	setup::tests::gdm_password_mirrors
+amethystora-plugin-host	shipped	every_
+amethystora-vault-service	lib	protect::tests::the_list_of_usual_places
+amethystora-vault-service	secret	the_vault_just_runs
+amethystora-vault	lib	page::protect::tests::the_usual_places_are_the_watchers
+amethystora-help	lib	backend::tests::refuses_every_old_name

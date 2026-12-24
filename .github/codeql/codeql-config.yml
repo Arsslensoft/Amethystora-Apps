@@ -8,3 +8,6 @@ paths-ignore:
   - '**/tests.rs'
   - '**/*_tests.rs'
   - '**/test_*.py'
+  - 'apps/vault-core/src/sync/fake.rs'
+  - 'apps/vault-core/src/kemlock/sync/fake.rs'
+  - 'apps/vault-core/src/kemlock/vectors.rs'

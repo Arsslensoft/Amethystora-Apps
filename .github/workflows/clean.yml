@@ -1,0 +1,31 @@
+name: Clean Up Old Layers
+
+# Layers are kept for 90 days, and the last 14 whatever their age: Amethystora pins one by digest, and an older commit of
+# it can still be built while its layer is here.
+
+on:
+  schedule:
+    - cron: "45 0 * * 0" # Sundays
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  clean:
+    name: Delete old layers
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      packages: write
+    steps:
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          packages: amethystora-layer-apps
+          older-than: 90 days
+          delete-orphaned-images: true
+          delete-untagged: true
+          keep-n-tagged: 14

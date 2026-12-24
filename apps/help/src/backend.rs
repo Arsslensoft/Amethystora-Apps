@@ -223,8 +223,11 @@ mod tests {
     /// Every alias of `00-entry.just` that stands for a security recipe is refused (skips where the source tree is not there)
     #[test]
     fn refuses_every_old_name_of_a_security_recipe() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../system_files/shared/usr/share/amethystora/just/00-entry.just");
-        let Ok(entry) = std::fs::read_to_string(path) else { return };
+        let root = std::env::var_os("AMETHYSTORA_ROOT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../system_files/shared"));
+        let path = root.join("usr/share/amethystora/just/00-entry.just");
+        let Ok(entry) = std::fs::read_to_string(&path) else { return eprintln!("{} is not here", path.display()) };
         let mut found = 0;
         for line in entry.lines() {
             let Some(rest) = line.trim().strip_prefix("alias ") else { continue };
