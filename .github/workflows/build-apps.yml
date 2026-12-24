@@ -51,15 +51,18 @@ jobs:
           jq . <<<"${plan}"
           echo "plan=${plan}" >> "$GITHUB_OUTPUT"
 
+      # As a tar file, which keeps the modes that an artifact would lose: a plugin's run.sh must be executable
       - name: The model, and Amethystora's files the tests read
-        run: scripts/inputs.sh
+        run: |
+          set -euo pipefail
+          scripts/inputs.sh
+          tar -cf "${RUNNER_TEMP}/inputs.tar" inputs
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: inputs
-          path: inputs
+          path: ${{ runner.temp }}/inputs.tar
           if-no-files-found: error
-          include-hidden-files: true
           retention-days: 1
 
   half:
@@ -82,7 +85,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: inputs
-          path: inputs
+          path: ${{ runner.temp }}
 
       # No token and no secret: this runs every crate's build script
       - name: Build
@@ -91,6 +94,7 @@ jobs:
           HALF: ${{ matrix.half }}
         run: |
           set -euo pipefail
+          tar -xf "${RUNNER_TEMP}/inputs.tar"
           printf '%s\n' "${PLAN}" > "${RUNNER_TEMP}/plan.json"
           sudo scripts/build.sh "${RUNNER_TEMP}/plan.json" "${HALF}" "${RUNNER_TEMP}/half/${HALF}.tar"
           sudo chown -R "$(id -u)" "${RUNNER_TEMP}/half"

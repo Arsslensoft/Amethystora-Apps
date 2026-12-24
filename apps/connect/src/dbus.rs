@@ -495,4 +495,3 @@ fn device_method(service: &Rc<Service>, id: &str, method: &str, params: &glib::V
         Err(e) => fail(invocation, e),
     }
 }
-

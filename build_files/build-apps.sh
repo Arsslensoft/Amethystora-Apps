@@ -68,7 +68,8 @@ if [[ "${half}" == test ]]; then
     # Every test program, and where cargo put it. The golden tests of the shared crate compare with what Chromium wrote in
     # UTC. One thread: Notes' tests run its timers on GLib's default main context, which only one thread may own
     cargo test --release --locked --workspace --no-run --message-format=json-render-diagnostics >/tmp/tests.json
-    cargo test --release --locked --workspace -- --test-threads=1
+    # Every crate's tests, also after one that fails, so that one build names them all
+    cargo test --release --locked --workspace --no-fail-fast -- --test-threads=1
 
     mkdir -p /contract
     install -pm0755 /ctx/layers/contract-run.sh /contract/run.sh

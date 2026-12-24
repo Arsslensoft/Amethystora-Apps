@@ -289,7 +289,7 @@ impl EncString {
     }
 }
 
-/// A key wrapped as a type 2 EncString under another, opened: exactly 64 bytes, or refused 
+/// A key wrapped as a type 2 EncString under another, opened: exactly 64 bytes, or refused
 pub fn open_key(wrapped: &str, under: &SymKey) -> Result<SymKey, Unreadable> {
     let plain = EncString::parse(wrapped)?.open(under)?;
     SymKey::from_slice(&plain).ok_or(Unreadable)

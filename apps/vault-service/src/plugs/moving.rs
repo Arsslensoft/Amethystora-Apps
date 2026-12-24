@@ -99,4 +99,3 @@ pub fn restore(service: &mut Service, peer: &Rc<Peer>, body: &Value) -> Result<N
         }
     }))
 }
-
