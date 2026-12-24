@@ -1,0 +1,22 @@
+name: Bug Report
+description: Report a problem with what this repository builds
+labels: ["bug", "needs-triage"]
+body:
+  - type: textarea
+    id: describe-bug
+    attributes:
+      label: Describe the bug
+      description: What happens, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps that show it
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or image digest
+      description: The commit you built, or the digest of the published layer or image.

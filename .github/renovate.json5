@@ -1,0 +1,102 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+  ],
+
+  // Renovate leaves the pre-commit hooks alone unless told
+  "pre-commit": {
+    "enabled": true
+  },
+
+  // config:best-practices skips every tests/ and examples/ folder
+  "ignorePaths": [],
+
+  // Keep Renovate's own branches current instead of hand-merging main into them
+  "rebaseWhen": "behind-base-branch",
+
+  // Major updates join the one pull request too, instead of a second one
+  "separateMajorMinor": false,
+
+  "customManagers": [
+    // The actionlint release the Checks workflow runs, with the SHA-256 of its tarball
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^\\.github/workflows/checks\\.yml$/',
+      ],
+      matchStrings: [
+        'ACTIONLINT_TAG: (?<currentValue>v\\S+)\\s+ACTIONLINT_SHA256: (?<currentDigest>[a-f0-9]{64})',
+      ],
+      depNameTemplate: 'rhysd/actionlint',
+      datasourceTemplate: 'github-release-attachments',
+    },
+    // The gitleaks release the Checks workflow's Security job runs, with the SHA-256 of its tarball
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^\\.github/workflows/checks\\.yml$/',
+      ],
+      matchStrings: [
+        'GITLEAKS_TAG: (?<currentValue>v\\S+)\\s+GITLEAKS_SHA256: (?<currentDigest>[a-f0-9]{64})',
+      ],
+      depNameTemplate: 'gitleaks/gitleaks',
+      datasourceTemplate: 'github-release-attachments',
+    },
+    // The zizmor release the Security job runs from PyPI
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^\\.github/workflows/checks\\.yml$/',
+      ],
+      matchStrings: [
+        'ZIZMOR_VERSION: (?<currentValue>\\S+)',
+      ],
+      depNameTemplate: 'zizmor',
+      datasourceTemplate: 'pypi',
+    },
+    // The Renovate image validate-renovate.yml checks this file with, pinned
+    // by digest so that it runs exactly the release named there.
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^\\.github/workflows/validate-renovate\\.yml$/',
+      ],
+      matchStrings: [
+        'RENOVATE_IMAGE: (?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})',
+      ],
+      datasourceTemplate: 'docker',
+    },
+  ],
+
+  // Everything Renovate may merge by itself waits three days after its release first, digests included, so that a
+  // release pulled for being compromised is pulled before it ships
+  "packageRules": [
+    // Every update, majors included, goes into one pull request, which merges by itself once every required check
+    // passes (renovate-approve.yml gives the code owner's approval)
+    {
+      "matchPackageNames": ["*"],
+      "groupName": "all dependencies",
+      "groupSlug": "all",
+      "automerge": true,
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "matchUpdateTypes": ["pin", "pinDigest", "digest"],
+      "automerge": true,
+      "minimumReleaseAge": "3 days"
+    },
+    // Fedora's highest number is Rawhide: the Fedora images move to a new release by hand
+    {
+      "matchDepNames": ["registry.fedoraproject.org/fedora", "fedora"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    // cosign-installer stays on v3. v4 installs cosign v3, which stores signatures as OCI referrers, while Amethystora
+    // checks them as attachments
+    {
+      "matchPackageNames": ["sigstore/cosign-installer"],
+      "allowedVersions": "<4"
+    }
+  ]
+}

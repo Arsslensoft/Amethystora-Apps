@@ -1,0 +1,10 @@
+name: Amethystora Apps
+
+# Test code holds fixed keys and secrets on purpose. Where CodeQL does not honour these paths, and for Rust's
+# in-file unit tests, .github/codeql/filter-tests.mjs leaves the results out before the upload.
+paths-ignore:
+  - '**/tests/**'
+  - '**/test/**'
+  - '**/tests.rs'
+  - '**/*_tests.rs'
+  - '**/test_*.py'

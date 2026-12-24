@@ -1,0 +1,11 @@
+target/
+*_build
+*_build.*
+__pycache__/
+*.py[cod]
+plans
+
+# Private keys
+cosign.key
+akmods-private.priv
+*.priv

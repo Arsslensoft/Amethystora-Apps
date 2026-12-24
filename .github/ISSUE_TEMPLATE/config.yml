@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Arsslensoft/Amethystora-Apps/security/advisories/new
+    about: "Private, between you and the maintainers until a fix is out. Don't open an issue for it."
+  - name: A problem with Amethystora itself, or an idea for it
+    url: https://github.com/Arsslensoft/Amethystora/issues/new/choose
+    about: Anything you see on an Amethystora desktop starts there, even when the cause turns out to be here.
+  - name: Questions and Feedback
+    url: https://github.com/Arsslensoft/Amethystora/discussions
+    about: Ask questions and share tips with other Amethystora users

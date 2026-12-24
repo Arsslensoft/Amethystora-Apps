@@ -1,0 +1,103 @@
+# Every pull request Renovate opens with auto-merge on (.github/renovate.json5: every update it proposes,
+# majors included) is approved here, so the merge queue takes it once the main ruleset's required checks
+# pass (the owner's decision of 2026-12-21).
+#
+# The main ruleset wants a code owner's approval, which Mend's hosted Renovate app cannot give. It is given
+# as the maintainer, with DEPENDABOT_APPROVE_TOKEN (dependabot-auto-merge.yml): only "Pull requests: read and
+# write", and its owner is the code owner (.github/CODEOWNERS). The job reads it from the automation
+# environment, which admits main alone (a pull_request_target run is main's), so that no workflow on another
+# branch holds a token that approves as the code owner (audit 2026-12-23, C-3): keep the secret in that
+# environment and not among the repository's Actions secrets, as BASE_BUMP_TOKEN is kept. Renovate turns
+# auto-merge on itself, and the approval is all the queue waits for (Arsslensoft/Amethystora#104). Every push dismisses the approval
+# (the ruleset's dismiss_stale_reviews_on_push), so each push of Renovate's is approved again.
+#
+# Nobody else's code is approved. The job runs only for a pull request renovate[bot] opened from a branch of
+# this repository, and approves nothing unless every commit is Renovate's and carries GitHub's verified
+# signature, and Renovate is the one that pushed the last of them: a commit someone else pushed to a Renovate
+# branch leaves it to the code owner. What a commit says of itself is not enough (C-4): GitHub's own squash of
+# a pull request Renovate opened, in any repository, names Renovate as its author and carries that signature,
+# whatever was on the branch. The approval names the commit that was checked, so a push made meanwhile is not
+# approved with it.
+#
+# pull_request_target, so that the workflow is always main's own, never the pull request's. It checks out
+# nothing and runs no code from the pull request, so the token is never near a dependency's code.
+name: Renovate approval
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] nothing of the pull request is checked out or run
+    types: [auto_merge_enabled, synchronize]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: renovate-approve-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  approve:
+    name: Approve
+    if: >-
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.auto_merge != null
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # DEPENDABOT_APPROVE_TOKEN is the automation environment's, which admits main alone
+    environment: automation
+    permissions:
+      contents: read # who pushed the branch (the repository's activity)
+      pull-requests: read # list the commits
+    env:
+      PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+
+    steps:
+      - name: Check that every commit is Renovate's own
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          commits="$(gh api --paginate "${PULL}/commits" \
+            --jq '.[] | [.sha, (.author.login == "renovate[bot]" and .committer.login == "web-flow" and .commit.verification.verified)] | @tsv')"
+          others="$(awk '$2 != "true" { print $1 }' <<< "${commits}")"
+          if [[ -n "${others}" ]]; then
+            echo "::error title=Renovate approval::commits not made and signed by Renovate, left for the code owner: ${others//$'\n'/ }"
+            exit 1
+          fi
+          # A push since this run started has a run of its own
+          if [[ "$(tail -n 1 <<< "${commits}" | cut -f 1)" != "${HEAD_SHA}" ]]; then
+            echo "::error title=Renovate approval::${HEAD_SHA} is no longer the pull request's last commit"
+            exit 1
+          fi
+
+      # The repository's own record of the push, which no commit can write for itself. It may trail the
+      # push by a moment, so it is asked for up to a minute
+      - name: Check that Renovate pushed the last commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for _ in 1 2 3 4 5 6; do
+            pushed="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/activity" -f ref="refs/heads/${HEAD_REF}" -F per_page=1 \
+              --jq '.[0] | [.after, .actor.login] | @tsv')" || pushed=""
+            [[ "${pushed%%$'\t'*}" == "${HEAD_SHA}" ]] && break
+            sleep 10
+          done
+          if [[ "${pushed}" != "${HEAD_SHA}"$'\t''renovate[bot]' ]]; then
+            echo "::error title=Renovate approval::${HEAD_SHA} was not pushed to ${HEAD_REF} by Renovate, left for the code owner"
+            exit 1
+          fi
+
+      - name: Approve as the code owner
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDABOT_APPROVE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN}" ]]; then
+            echo "::error title=Renovate approval::DEPENDABOT_APPROVE_TOKEN is not set in the automation environment; approve this pull request by hand"
+            exit 1
+          fi
+          gh api --silent "${PULL}/reviews" -f event=APPROVE -f commit_id="${HEAD_SHA}" \
+            -f body="Every commit is Renovate's own: approved by renovate-approve.yml, merged once the required checks pass."
