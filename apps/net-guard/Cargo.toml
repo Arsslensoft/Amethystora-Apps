@@ -1,0 +1,17 @@
+# amethystora-net-guard: the network guard. One daemon that waits for the network to change and says when it looks like
+# a middleman is at work (plans/dev-security, N1 to N18). It parses what anyone on the network can send, so it holds
+# only CAP_NET_RAW and changes nothing: what changes the system is a short-lived helper (amethystora-net-guard-apply).
+# libc and serde alone for the parsing: D-Bus, netlink and the frames are read here, bounded, with nothing else between.
+# sha2 is for the lookalike names the person allowed, which are kept only as salted hashes.
+[package]
+name = "amethystora-net-guard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }

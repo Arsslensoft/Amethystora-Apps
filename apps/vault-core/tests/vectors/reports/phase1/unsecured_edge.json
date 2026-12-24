@@ -1,0 +1,167 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "unsecured_edge",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "unsecured: an empty IPv6 host is never flagged",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://[]",
+        "match": null
+       },
+       {
+        "uri": "http://[]/login",
+        "match": null
+       },
+       {
+        "uri": "http://[%25eth0]",
+        "match": null
+       },
+       {
+        "uri": "http://[%eth0]:8080",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "unsecured: an IPv6 host with a zone is read without it",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://[::1%lo]",
+        "match": null
+       },
+       {
+        "uri": "http://[fe80::1%eth0]/",
+        "match": null
+       },
+       {
+        "uri": "http://[fd00::1%25en0]",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://[2001:db8::1%eth0]/",
+        "match": null
+       },
+       {
+        "uri": "http://[::2]",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "unsecured:l2",
+      "detail": {
+       "uris": [
+        "http://[2001:db8::1%eth0]/",
+        "http://[::2]"
+       ]
+      }
+     }
+    ],
+    "counts": {
+     "unsecured": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  }
+ ]
+}

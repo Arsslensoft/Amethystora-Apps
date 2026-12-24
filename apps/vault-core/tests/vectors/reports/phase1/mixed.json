@@ -1,0 +1,249 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "mixed",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "mixed: findings of every phase 1 kind, sorted by severity, kind and id, and counted",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l3",
+      "name": "Bank",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://bank.example",
+        "match": null
+       }
+      ],
+      "domains": [
+       "bank.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l1",
+      "name": "Example",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": 1672531200000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [
+       "older"
+      ],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "other.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": true,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l4",
+      "name": "Local",
+      "username": "",
+      "password": "8fJ#2kLq!zP0wX",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://192.168.0.2",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {
+     "password": 100
+    },
+    "data": {
+     "breaches": [
+      [
+       "Exm",
+       "Exm",
+       "example.com",
+       "2024-02-02",
+       "2024-03-01",
+       10,
+       1
+      ]
+     ],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "exposed",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "exposed:l1",
+      "detail": {
+       "count": 100
+      }
+     },
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2024-02-02",
+      "id": "compromisedSite:l1@2024-02-02",
+      "detail": {
+       "breaches": [
+        "Exm"
+       ],
+       "breachDate": "2024-02-02"
+      }
+     },
+     {
+      "kind": "reused",
+      "severity": "high",
+      "itemIds": [
+       "l2",
+       "l3"
+      ],
+      "context": "",
+      "id": "reused:l2,l3",
+      "detail": {
+       "size": 2
+      }
+     },
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 0,
+       "guessesLog10": 0.48
+      }
+     },
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "unsecured:l1",
+      "detail": {
+       "uris": [
+        "http://example.com"
+       ]
+      }
+     },
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "noTwoStep:l1",
+      "detail": {
+       "domain": "example.com",
+       "documentation": "https://example.com/2fa"
+      }
+     },
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l3"
+      ],
+      "context": "",
+      "id": "noTwoStep:l3",
+      "detail": {
+       "domain": "bank.example",
+       "documentation": "https://bank.example/help"
+      }
+     }
+    ],
+    "counts": {
+     "exposed": 1,
+     "compromisedSite": 1,
+     "reused": 1,
+     "weak": 1,
+     "unsecured": 1,
+     "noTwoStep": 2
+    },
+    "dismissed": [],
+    "score": null
+   }
+  }
+ ]
+}

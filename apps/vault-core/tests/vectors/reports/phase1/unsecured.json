@@ -1,0 +1,655 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "unsecured",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "unsecured: an http address is flagged, https and a bare host are not",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://example.com/login",
+        "match": null
+       },
+       {
+        "uri": "https://example.com",
+        "match": null
+       },
+       {
+        "uri": "example.com",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "unsecured:l1",
+      "detail": {
+       "uris": [
+        "http://example.com/login"
+       ]
+      }
+     }
+    ],
+    "counts": {
+     "unsecured": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "unsecured: this machine and private networks are not flagged",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://localhost",
+        "match": null
+       },
+       {
+        "uri": "http://localhost:3000/x",
+        "match": null
+       },
+       {
+        "uri": "http://app.localhost/",
+        "match": null
+       },
+       {
+        "uri": "http://nas.local/",
+        "match": null
+       },
+       {
+        "uri": "http://127.0.0.1/",
+        "match": null
+       },
+       {
+        "uri": "http://127.255.0.1:8080",
+        "match": null
+       },
+       {
+        "uri": "http://10.0.0.5",
+        "match": null
+       },
+       {
+        "uri": "http://172.16.0.1",
+        "match": null
+       },
+       {
+        "uri": "http://172.31.255.255",
+        "match": null
+       },
+       {
+        "uri": "http://192.168.1.1/admin",
+        "match": null
+       },
+       {
+        "uri": "http://169.254.10.10",
+        "match": null
+       },
+       {
+        "uri": "http://[::1]/",
+        "match": null
+       },
+       {
+        "uri": "http://[::1]:8080/a",
+        "match": null
+       },
+       {
+        "uri": "http://[fe80::1]/",
+        "match": null
+       },
+       {
+        "uri": "http://[fd12:3456::1]/",
+        "match": null
+       },
+       {
+        "uri": "http://[fc00::1]/",
+        "match": null
+       },
+       {
+        "uri": "http://LOCALHOST/",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "unsecured: hosts that only look private are flagged, in the order stored",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://172.32.0.1",
+        "match": null
+       },
+       {
+        "uri": "http://172.15.0.1",
+        "match": null
+       },
+       {
+        "uri": "http://192.169.1.1",
+        "match": null
+       },
+       {
+        "uri": "http://11.0.0.1",
+        "match": null
+       },
+       {
+        "uri": "http://localhost.example.com",
+        "match": null
+       },
+       {
+        "uri": "http://mylocal.com",
+        "match": null
+       },
+       {
+        "uri": "http://[2001:db8::1]/",
+        "match": null
+       },
+       {
+        "uri": "http://128.0.0.1",
+        "match": null
+       },
+       {
+        "uri": "http://notlocalhost",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "unsecured:l1",
+      "detail": {
+       "uris": [
+        "http://172.32.0.1",
+        "http://172.15.0.1",
+        "http://192.169.1.1",
+        "http://11.0.0.1",
+        "http://localhost.example.com",
+        "http://mylocal.com",
+        "http://[2001:db8::1]/",
+        "http://128.0.0.1",
+        "http://notlocalhost"
+       ]
+      }
+     }
+    ],
+    "counts": {
+     "unsecured": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "unsecured: the scheme is read without case or padding, and the stored text is reported unchanged",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "HTTP://Example.com/A",
+        "match": null
+       },
+       {
+        "uri": "  http://pad.example.com",
+        "match": null
+       },
+       {
+        "uri": "https://secure.example.com",
+        "match": null
+       },
+       {
+        "uri": "ftp://ftp.example.com",
+        "match": null
+       },
+       {
+        "uri": "http:/one-slash.example.com",
+        "match": null
+       },
+       {
+        "uri": "http://",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "unsecured:l1",
+      "detail": {
+       "uris": [
+        "HTTP://Example.com/A",
+        "  http://pad.example.com"
+       ]
+      }
+     }
+    ],
+    "counts": {
+     "unsecured": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "unsecured: the host is what follows the last @ and precedes the port",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://user:pw@example.com:8080/x",
+        "match": null
+       },
+       {
+        "uri": "http://user@localhost/",
+        "match": null
+       },
+       {
+        "uri": "http://example.com@localhost/",
+        "match": null
+       },
+       {
+        "uri": "http://localhost@example.com/",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "unsecured:l1",
+      "detail": {
+       "uris": [
+        "http://user:pw@example.com:8080/x",
+        "http://localhost@example.com/"
+       ]
+      }
+     }
+    ],
+    "counts": {
+     "unsecured": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "unsecured: regular expression and never rules are skipped, every other rule counts",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://a.example.com",
+        "match": 4
+       },
+       {
+        "uri": "http://b.example.com",
+        "match": 5
+       },
+       {
+        "uri": "http://c.example.com",
+        "match": 0
+       },
+       {
+        "uri": "http://d.example.com",
+        "match": 1
+       },
+       {
+        "uri": "http://e.example.com",
+        "match": 2
+       },
+       {
+        "uri": "http://f.example.com",
+        "match": 3
+       },
+       {
+        "uri": "http://g.example.com",
+        "match": null
+       },
+       {
+        "uri": "http://h.example.com",
+        "match": 9
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "unsecured:l1",
+      "detail": {
+       "uris": [
+        "http://c.example.com",
+        "http://d.example.com",
+        "http://e.example.com",
+        "http://f.example.com",
+        "http://g.example.com",
+        "http://h.example.com"
+       ]
+      }
+     }
+    ],
+    "counts": {
+     "unsecured": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "unsecured: a login with a hidden password or none is still flagged",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": true,
+      "uris": [
+       {
+        "uri": "http://b.example.com",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://a.example.com",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "unsecured:l1",
+      "detail": {
+       "uris": [
+        "http://a.example.com"
+       ]
+      }
+     },
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "unsecured:l2",
+      "detail": {
+       "uris": [
+        "http://b.example.com"
+       ]
+      }
+     }
+    ],
+    "counts": {
+     "unsecured": 2
+    },
+    "dismissed": [],
+    "score": null
+   }
+  }
+ ]
+}

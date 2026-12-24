@@ -1,0 +1,670 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "weak",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "weak: a common password",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 0,
+       "guessesLog10": 0.48
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "weak: below 3 is weak, 3 and above is not",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "Abcdefghij1!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": "xkcd936",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "weak:l2",
+      "detail": {
+       "score": 2,
+       "guessesLog10": 7
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "weak: the name, the username, its local part and the domain with its label are what the attacker knows",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Larkspur Mail",
+      "username": "alex@larkspur.example",
+      "password": "larkspur2024",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "larkspur.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 1,
+       "guessesLog10": 5.91
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "weak: the local part of the username",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "alex@larkspur.example",
+      "password": "alex1990",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 1,
+       "guessesLog10": 4.18
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "weak: the domain and its first label",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "examplepass",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 1,
+       "guessesLog10": 4.21
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "weak: a hidden password and a login with none are skipped",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Shared",
+      "username": "",
+      "password": null,
+      "hiddenPassword": true,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "",
+      "username": "",
+      "password": "",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "weak: a mix of passwords the estimator knows",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "hunter2",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": "123456",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "",
+      "username": "",
+      "password": "correcthorsebatterystaple",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l4",
+      "name": "",
+      "username": "",
+      "password": "pässwörd",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l5",
+      "name": "",
+      "username": "",
+      "password": "ÄÖÜäöü123",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l6",
+      "name": "",
+      "username": "",
+      "password": "Tr0ub4dour&3",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l7",
+      "name": "",
+      "username": "",
+      "password": "1qaz2wsx3edc",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 1,
+       "guessesLog10": 3.91
+      }
+     },
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "weak:l2",
+      "detail": {
+       "score": 0,
+       "guessesLog10": 0.3
+      }
+     },
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l4"
+      ],
+      "context": "",
+      "id": "weak:l4",
+      "detail": {
+       "score": 2,
+       "guessesLog10": 8
+      }
+     },
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l7"
+      ],
+      "context": "",
+      "id": "weak:l7",
+      "detail": {
+       "score": 0,
+       "guessesLog10": 3
+      }
+     }
+    ],
+    "counts": {
+     "weak": 4
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "weak: a very long password is cut at 100 code points, as the estimator does",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 1,
+       "guessesLog10": 3.08
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  }
+ ]
+}

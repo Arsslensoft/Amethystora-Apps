@@ -1,0 +1,14 @@
+# Reading a QR code from the camera, for the apps that need to: the Vault (a secret's code) and Set up with your phone (a Wi-Fi share code, R9-14).
+# The decoding is `rqrr`, pure Rust, in the app and never in a service, since a picture from anywhere is untrusted.
+[package]
+name = "amethystora-qr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+amethystora-ui.workspace = true
+libc.workspace = true
+zeroize.workspace = true
+rqrr = { version = "0.11", default-features = false }

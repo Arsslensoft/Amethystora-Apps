@@ -1,0 +1,22 @@
+[package]
+name = "amethystora-apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+amethystora-ui.workspace = true
+amethystora-update.workspace = true
+amethystora-security.workspace = true
+amethystora-control.workspace = true
+amethystora-backups.workspace = true
+amethystora-logs.workspace = true
+amethystora-manual.workspace = true
+amethystora-notes.workspace = true
+amethystora-phone.workspace = true
+amethystora-shelf.workspace = true
+amethystora-trim.workspace = true
+amethystora-vault.workspace = true
+amethystora-help.workspace = true
+amethystora-phone-setup.workspace = true

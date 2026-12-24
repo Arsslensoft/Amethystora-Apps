@@ -1,0 +1,935 @@
+{
+ "format": "kemlock-report-link-vectors",
+ "version": 1,
+ "phase": 2,
+ "check": "links",
+ "cases": [
+  {
+   "name": "a plain two-label host",
+   "host": "example.com",
+   "expected": {
+    "publicHostname": "example.com",
+    "changePasswordUrl": "https://example.com/.well-known/change-password",
+    "siteUrl": "https://example.com/"
+   }
+  },
+  {
+   "name": "a subdomain of a country domain",
+   "host": "accounts.mail.example.co.uk",
+   "expected": {
+    "publicHostname": "accounts.mail.example.co.uk",
+    "changePasswordUrl": "https://accounts.mail.example.co.uk/.well-known/change-password",
+    "siteUrl": "https://accounts.mail.example.co.uk/"
+   }
+  },
+  {
+   "name": "the shortest host, two one-letter labels",
+   "host": "a.b",
+   "expected": {
+    "publicHostname": "a.b",
+    "changePasswordUrl": "https://a.b/.well-known/change-password",
+    "siteUrl": "https://a.b/"
+   }
+  },
+  {
+   "name": "upper case is lower-cased",
+   "host": "EXAMPLE.COM",
+   "expected": {
+    "publicHostname": "example.com",
+    "changePasswordUrl": "https://example.com/.well-known/change-password",
+    "siteUrl": "https://example.com/"
+   }
+  },
+  {
+   "name": "mixed case is lower-cased",
+   "host": "WWW.Example.Com",
+   "expected": {
+    "publicHostname": "www.example.com",
+    "changePasswordUrl": "https://www.example.com/.well-known/change-password",
+    "siteUrl": "https://www.example.com/"
+   }
+  },
+  {
+   "name": "one trailing dot is removed",
+   "host": "example.com.",
+   "expected": {
+    "publicHostname": "example.com",
+    "changePasswordUrl": "https://example.com/.well-known/change-password",
+    "siteUrl": "https://example.com/"
+   }
+  },
+  {
+   "name": "a trailing dot and upper case",
+   "host": "Example.COM.",
+   "expected": {
+    "publicHostname": "example.com",
+    "changePasswordUrl": "https://example.com/.well-known/change-password",
+    "siteUrl": "https://example.com/"
+   }
+  },
+  {
+   "name": "two trailing dots leave an empty label",
+   "host": "example.com..",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a lone dot",
+   "host": ".",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "the empty string",
+   "host": "",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a leading dot",
+   "host": ".example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an empty label in the middle",
+   "host": "example..com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "punycode labels are plain ASCII and pass",
+   "host": "xn--bcher-kva.example",
+   "expected": {
+    "publicHostname": "xn--bcher-kva.example",
+    "changePasswordUrl": "https://xn--bcher-kva.example/.well-known/change-password",
+    "siteUrl": "https://xn--bcher-kva.example/"
+   }
+  },
+  {
+   "name": "a punycode top-level domain",
+   "host": "xn--e1afmkfd.xn--p1ai",
+   "expected": {
+    "publicHostname": "xn--e1afmkfd.xn--p1ai",
+    "changePasswordUrl": "https://xn--e1afmkfd.xn--p1ai/.well-known/change-password",
+    "siteUrl": "https://xn--e1afmkfd.xn--p1ai/"
+   }
+  },
+  {
+   "name": "upper-case punycode is lower-cased",
+   "host": "XN--BCHER-KVA.EXAMPLE",
+   "expected": {
+    "publicHostname": "xn--bcher-kva.example",
+    "changePasswordUrl": "https://xn--bcher-kva.example/.well-known/change-password",
+    "siteUrl": "https://xn--bcher-kva.example/"
+   }
+  },
+  {
+   "name": "an IDN in its Unicode form is not a hostname",
+   "host": "b\u00fccher.example",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an upper-case IDN in Unicode is not a hostname",
+   "host": "B\u00dcCHER.example",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a Unicode top-level domain",
+   "host": "\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "the Kelvin sign is not lower-cased to k",
+   "host": "\u212a.example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a dotted capital I is not lower-cased to i",
+   "host": "\u0130.example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a full-width letter",
+   "host": "\uff45xample.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an ideographic full stop is no dot",
+   "host": "example\u3002com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a label may be digits and may start with one",
+   "host": "1password.com",
+   "expected": {
+    "publicHostname": "1password.com",
+    "changePasswordUrl": "https://1password.com/.well-known/change-password",
+    "siteUrl": "https://1password.com/"
+   }
+  },
+  {
+   "name": "a numeric first label under a name",
+   "host": "1.example.com",
+   "expected": {
+    "publicHostname": "1.example.com",
+    "changePasswordUrl": "https://1.example.com/.well-known/change-password",
+    "siteUrl": "https://1.example.com/"
+   }
+  },
+  {
+   "name": "a hyphen inside a label, even two in a row",
+   "host": "a--b.example-site.com",
+   "expected": {
+    "publicHostname": "a--b.example-site.com",
+    "changePasswordUrl": "https://a--b.example-site.com/.well-known/change-password",
+    "siteUrl": "https://a--b.example-site.com/"
+   }
+  },
+  {
+   "name": "a hyphen first in a label",
+   "host": "-example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a hyphen last in a label",
+   "host": "example-.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an underscore",
+   "host": "_dmarc.example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an underscore inside a label",
+   "host": "exa_mple.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a percent escape",
+   "host": "example.com%2f",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a percent escape of a letter",
+   "host": "exam%70le.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a space inside",
+   "host": "example .com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a leading space",
+   "host": " example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a trailing space",
+   "host": "example.com ",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a trailing newline",
+   "host": "example.com\n",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a tab",
+   "host": "example.com\t",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a trailing dot then a space",
+   "host": "example.com. ",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a port",
+   "host": "example.com:8443",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "the default https port",
+   "host": "example.com:443",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an empty port",
+   "host": "example.com:",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "userinfo",
+   "host": "user@example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "userinfo with a password",
+   "host": "user:pw@example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a URL with userinfo",
+   "host": "https://user:pw@example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a URL with a scheme",
+   "host": "https://example.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a path",
+   "host": "example.com/login",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a bare trailing slash",
+   "host": "example.com/",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a query",
+   "host": "example.com?x=1",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a fragment",
+   "host": "example.com#top",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a backslash path",
+   "host": "example.com\\login",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a backslash host trick written as a URL",
+   "host": "https://bank.example\\@evil.example/",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a backslash host trick without the scheme",
+   "host": "bank.example\\@evil.example",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a backslash before the real host",
+   "host": "evil.example\\.bank.example",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a backslash at the end",
+   "host": "example.com\\",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "the at sign alone",
+   "host": "bank.example@evil.example",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address",
+   "host": "127.0.0.1",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a private IPv4 address",
+   "host": "192.168.0.10",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address with a trailing dot",
+   "host": "127.0.0.1.",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address with a port",
+   "host": "10.0.0.1:8080",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a short IPv4 form with three parts",
+   "host": "1.2.3",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a short IPv4 form with two parts",
+   "host": "127.1",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address as one decimal number",
+   "host": "2130706433",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address in hexadecimal parts",
+   "host": "0x7f.0x0.0x0.0x1",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address in one hexadecimal number",
+   "host": "0x7f000001",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address with an upper-case hexadecimal part",
+   "host": "0X7F.0.0.0X1",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address with octal-looking parts",
+   "host": "0177.0.0.01",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4 address with parts over 255",
+   "host": "256.256.256.256",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a last label that is only 0x",
+   "host": "example.0x",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a last label in hexadecimal after lower-casing",
+   "host": "example.0XFF",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a last label of digits under a name",
+   "host": "example.123",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a last label that starts with digits but is not a number",
+   "host": "example.1a",
+   "expected": {
+    "publicHostname": "example.1a",
+    "changePasswordUrl": "https://example.1a/.well-known/change-password",
+    "siteUrl": "https://example.1a/"
+   }
+  },
+  {
+   "name": "a last label of hexadecimal letters without 0x",
+   "host": "example.deadbeef",
+   "expected": {
+    "publicHostname": "example.deadbeef",
+    "changePasswordUrl": "https://example.deadbeef/.well-known/change-password",
+    "siteUrl": "https://example.deadbeef/"
+   }
+  },
+  {
+   "name": "a hexadecimal-looking label that is not last",
+   "host": "0xdeadbeef.com",
+   "expected": {
+    "publicHostname": "0xdeadbeef.com",
+    "changePasswordUrl": "https://0xdeadbeef.com/.well-known/change-password",
+    "siteUrl": "https://0xdeadbeef.com/"
+   }
+  },
+  {
+   "name": "an IPv6 loopback",
+   "host": "::1",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv6 loopback in brackets",
+   "host": "[::1]",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv6 address in brackets with a port",
+   "host": "[2001:db8::1]:443",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv6 address",
+   "host": "2001:db8::1",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an IPv4-mapped IPv6 address",
+   "host": "::ffff:127.0.0.1",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "the single label localhost",
+   "host": "localhost",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "localhost in upper case",
+   "host": "LOCALHOST",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "localhost with a trailing dot",
+   "host": "localhost.",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a name under localhost",
+   "host": "app.localhost",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a name under localhost in upper case",
+   "host": "App.LOCALHOST",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a single label",
+   "host": "intranet",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a single label with a trailing dot",
+   "host": "intranet.",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a name under local",
+   "host": "printer.local",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a name under local in upper case",
+   "host": "printer.LOCAL",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a name under lan",
+   "host": "nas.lan",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a name under internal",
+   "host": "db.internal",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a name under localdomain",
+   "host": "host.localdomain",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a name under invalid",
+   "host": "x.invalid",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a reverse DNS name",
+   "host": "1.0.0.127.in-addr.arpa",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a reverse DNS name under ip6.arpa",
+   "host": "b.a.9.8.7.6.5.0.4.0.0.0.3.0.0.0.2.0.0.0.1.0.0.0.0.0.0.0.1.2.3.4.ip6.arpa",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "local is only a private suffix as the last label",
+   "host": "local.example.com",
+   "expected": {
+    "publicHostname": "local.example.com",
+    "changePasswordUrl": "https://local.example.com/.well-known/change-password",
+    "siteUrl": "https://local.example.com/"
+   }
+  },
+  {
+   "name": "localhost is only a private suffix as the last label",
+   "host": "localhost.example.com",
+   "expected": {
+    "publicHostname": "localhost.example.com",
+    "changePasswordUrl": "https://localhost.example.com/.well-known/change-password",
+    "siteUrl": "https://localhost.example.com/"
+   }
+  },
+  {
+   "name": "lan as a middle label",
+   "host": "example.lan.com",
+   "expected": {
+    "publicHostname": "example.lan.com",
+    "changePasswordUrl": "https://example.lan.com/.well-known/change-password",
+    "siteUrl": "https://example.lan.com/"
+   }
+  },
+  {
+   "name": "a reserved test name is not in the list",
+   "host": "example.test",
+   "expected": {
+    "publicHostname": "example.test",
+    "changePasswordUrl": "https://example.test/.well-known/change-password",
+    "siteUrl": "https://example.test/"
+   }
+  },
+  {
+   "name": "a label of 63 characters",
+   "host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+   "expected": {
+    "publicHostname": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+    "changePasswordUrl": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com/.well-known/change-password",
+    "siteUrl": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com/"
+   }
+  },
+  {
+   "name": "a label of 64 characters",
+   "host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a host of exactly 253 characters",
+   "host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "expected": {
+    "publicHostname": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "changePasswordUrl": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/.well-known/change-password",
+    "siteUrl": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/"
+   }
+  },
+  {
+   "name": "a host of 254 characters",
+   "host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "a host of 253 characters and a trailing dot",
+   "host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.",
+   "expected": {
+    "publicHostname": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "changePasswordUrl": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/.well-known/change-password",
+    "siteUrl": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/"
+   }
+  },
+  {
+   "name": "a host of 254 characters and a trailing dot",
+   "host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.",
+   "expected": {
+    "publicHostname": null,
+    "changePasswordUrl": null,
+    "siteUrl": null
+   }
+  },
+  {
+   "name": "an upper-case host of 253 characters",
+   "host": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+   "expected": {
+    "publicHostname": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "changePasswordUrl": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/.well-known/change-password",
+    "siteUrl": "https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/"
+   }
+  }
+ ]
+}

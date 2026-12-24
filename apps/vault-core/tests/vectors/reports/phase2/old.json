@@ -1,0 +1,840 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 2,
+ "check": "old",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "old: a password changed exactly oldPasswordDays ago is old, one millisecond newer is not",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "b6cc4!zpjKud5947UF",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1733356800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "VnfAMTA2m*9mbT$Hig",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": 1733356800001,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "Site l3",
+      "username": "",
+      "password": "X+6hBtqnZCA9L#EG%t",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l3.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l3.example.com"
+      ],
+      "passwordChangedAt": 1733270395000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "old:l1",
+      "detail": {
+       "days": 365
+      }
+     },
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l3"
+      ],
+      "context": "",
+      "id": "old:l3",
+      "detail": {
+       "days": 366
+      }
+     }
+    ],
+    "counts": {
+     "old": 2
+    },
+    "dismissed": [],
+    "score": 65
+   }
+  },
+  {
+   "name": "old: days is the whole days since the change, and a shorter setting makes more logins old",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 180
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "&AnwEU6CbaMSSNkemF",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1747612787655,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "wx75RHG8%benxD%NwL",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": 1749340800001,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "Site l3",
+      "username": "",
+      "password": "H27QSmNG84uaeFiq?n",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l3.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l3.example.com"
+      ],
+      "passwordChangedAt": 1730332800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "old:l1",
+      "detail": {
+       "days": 200
+      }
+     },
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l3"
+      ],
+      "context": "",
+      "id": "old:l3",
+      "detail": {
+       "days": 400
+      }
+     }
+    ],
+    "counts": {
+     "old": 2
+    },
+    "dismissed": [],
+    "score": 65
+   }
+  },
+  {
+   "name": "old: without passwordChangedAt a login made in Kemlock dates from addedAt",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "+%YnG$dUV!mMfTVBeu",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1730332800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "tc*&3F#4bQa9E8q+99",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1756252800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "Site l3",
+      "username": "",
+      "password": "tN**pehrdPU#Axs9L8",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l3.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l3.example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": null,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "old:l1",
+      "detail": {
+       "days": 400
+      }
+     }
+    ],
+    "counts": {
+     "old": 1
+    },
+    "dismissed": [],
+    "score": 79
+   }
+  },
+  {
+   "name": "old: an imported login without passwordChangedAt is never old, one with a date is",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "K&%G5ASm8ff&58wcp7",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1687132800000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "*Si+t8wWeZ2BAFdTGg",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": 1687132800000,
+      "addedAt": 1764460800000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "old:l2",
+      "detail": {
+       "days": 900
+      }
+     }
+    ],
+    "counts": {
+     "old": 1
+    },
+    "dismissed": [],
+    "score": 71
+   }
+  },
+  {
+   "name": "old: passwordChangedAt wins over an older addedAt",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "ZSz?HU*Zp*wWfNfMNS",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764460800000,
+      "addedAt": 1687132800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "old: oldPasswordDays 0 or less turns the check off",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 0
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "ip7q+mb6c9r2AYzKUC",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1505692800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "old: a negative oldPasswordDays turns the check off",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": -30
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "LUaNbNKU8y!H2#JPEL",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1505692800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "old: a change dated after now is never old",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 1
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "apP$mhM#zyG2ZkCxrD",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1765065600000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "W5MpWD5NG!czNH3CFS",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": 1799452800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "old: a hidden password and a login with none are skipped",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": null,
+      "hiddenPassword": true,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1687132800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": 1687132800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "Site l3",
+      "username": "",
+      "password": "",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l3.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l3.example.com"
+      ],
+      "passwordChangedAt": 1687132800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l4",
+      "name": "Site l4",
+      "username": "",
+      "password": "&Z5raQMn3BUtAb2vrc",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l4.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l4.example.com"
+      ],
+      "passwordChangedAt": 1687132800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l4"
+      ],
+      "context": "",
+      "id": "old:l4",
+      "detail": {
+       "days": 900
+      }
+     },
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "missingFields:l2",
+      "detail": {
+       "password": true,
+       "website": false
+      }
+     },
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l3"
+      ],
+      "context": "",
+      "id": "missingFields:l3",
+      "detail": {
+       "password": true,
+       "website": false
+      }
+     }
+    ],
+    "counts": {
+     "old": 1,
+     "missingFields": 2
+    },
+    "dismissed": [],
+    "score": 83
+   }
+  }
+ ]
+}

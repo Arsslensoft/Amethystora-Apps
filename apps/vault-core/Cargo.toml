@@ -1,0 +1,58 @@
+# What the Vault is, with no GTK and no socket: sealing, items, generators, one-time codes, the formats it reads and
+# writes, keys and certificates. plans/done/PLAN-vault.md says why each is here.
+[package]
+name = "amethystora-vault-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+aes-gcm = { workspace = true, features = ["zeroize"] }
+scrypt.workspace = true
+sha2.workspace = true
+# TOTP's default is HMAC-SHA-1; the service makes codes and never loads libcrypto, so not openssl::sha
+sha1 = "0.11"
+getrandom.workspace = true
+base64.workspace = true
+flate2.workspace = true
+openssl.workspace = true
+zeroize.workspace = true
+libc.workspace = true
+# MAX_LINE, MAX_DATA and the refusals: one definition of the wire
+amethystora-vault-client.workspace = true
+# A password's NFC form, as Notes takes it through GLib, which the service does not link
+icu_normalizer = "2"
+# Unicode TR39's confusables, for names that look like a site of the Vault's (src/lookalike.rs); MIT or Apache-2.0
+unicode-security = "0.1"
+# ML-KEM-1024's encapsulate and decapsulate: libcrypto has them, and the openssl crate does not call them yet
+openssl-sys = "0.9"
+foreign-types = "0.3"
+# NFD for a service's name, and which characters are marks: std has neither. ICU4X, as the apps' translations use.
+icu_properties = "2"
+# OpenSSH stretches a key file's passphrase with bcrypt_pbkdf, which libcrypto does not have
+bcrypt-pbkdf = { version = "0.11", features = ["zeroize"] }
+# Move from Vaultwarden (src/kemlock/sync/moving): the old server's AES-256-CBC, HMAC-SHA256 and PBKDF2, from the crates the
+# workspace already has, and Argon2id, the one crate it adds (pure Rust, MIT or Apache-2.0)
+aes = "0.9"
+hmac = "0.13"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+# Kemlock Server's formats (src/kemlock, crypto.md): ML-KEM-1024, ML-DSA-65, X25519, Ed25519, SHA-3, HKDF and OPAQUE
+ml-kem.workspace = true
+ml-dsa.workspace = true
+sha3.workspace = true
+hkdf.workspace = true
+x25519-dalek.workspace = true
+ed25519-dalek.workspace = true
+opaque-ke.workspace = true
+sha2-010 = { package = "sha2", version = "0.10", default-features = false }
+
+[features]
+# Lets a test reach a server on a test network over plain http. Nothing shipped has it.
+plain-http-for-tests = []
+# Servers of our own for the tests of sync: a Kemlock Server, honest or each attack of the spec when told (src/kemlock/sync/fake.rs), and
+# an old Vaultwarden for the move (src/kemlock/sync/moving/fake.rs)
+fake-server = []

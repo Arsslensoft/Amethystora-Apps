@@ -1,0 +1,1043 @@
+{
+ "format": "kemlock-report-builder-vectors",
+ "version": 1,
+ "phase": 2,
+ "check": "dated_builder",
+ "cases": [
+  {
+   "name": "date: the last millisecond of a December day",
+   "kind": "date",
+   "input": {
+    "text": "2026-12-31"
+   },
+   "expected": {
+    "expiresAt": 1798761599999
+   }
+  },
+  {
+   "name": "date: a leap day in a leap year",
+   "kind": "date",
+   "input": {
+    "text": "2028-02-29"
+   },
+   "expected": {
+    "expiresAt": 1835481599999
+   }
+  },
+  {
+   "name": "date: a leap day in the year 2000, a century year divisible by 400",
+   "kind": "date",
+   "input": {
+    "text": "2000-02-29"
+   },
+   "expected": {
+    "expiresAt": 951868799999
+   }
+  },
+  {
+   "name": "date: the last day of February in a common year",
+   "kind": "date",
+   "input": {
+    "text": "2027-02-28"
+   },
+   "expected": {
+    "expiresAt": 1803859199999
+   }
+  },
+  {
+   "name": "date: the first day of a year",
+   "kind": "date",
+   "input": {
+    "text": "2026-01-01"
+   },
+   "expected": {
+    "expiresAt": 1767311999999
+   }
+  },
+  {
+   "name": "date: the day after the epoch starts",
+   "kind": "date",
+   "input": {
+    "text": "1970-01-01"
+   },
+   "expected": {
+    "expiresAt": 86399999
+   }
+  },
+  {
+   "name": "date: the largest year the engine accepts",
+   "kind": "date",
+   "input": {
+    "text": "9999-12-31"
+   },
+   "expected": {
+    "expiresAt": 253402300799999
+   }
+  },
+  {
+   "name": "date: year 1 is read as year 1, not as 1901 (a port must not map a year under 100)",
+   "kind": "date",
+   "input": {
+    "text": "0001-01-01"
+   },
+   "expected": {
+    "expiresAt": -62135510400001
+   }
+  },
+  {
+   "name": "date: rejects null",
+   "kind": "date",
+   "input": {
+    "text": null
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects the empty string",
+   "kind": "date",
+   "input": {
+    "text": ""
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects 30 February",
+   "kind": "date",
+   "input": {
+    "text": "2026-02-30"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects 29 February in a common year",
+   "kind": "date",
+   "input": {
+    "text": "2027-02-29"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects 29 February in 1900, a century year not divisible by 400",
+   "kind": "date",
+   "input": {
+    "text": "1900-02-29"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects 29 February in 2100",
+   "kind": "date",
+   "input": {
+    "text": "2100-02-29"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects month 13",
+   "kind": "date",
+   "input": {
+    "text": "2026-13-01"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects month 0",
+   "kind": "date",
+   "input": {
+    "text": "2026-00-10"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects day 0",
+   "kind": "date",
+   "input": {
+    "text": "2026-01-00"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects 31 April",
+   "kind": "date",
+   "input": {
+    "text": "2026-04-31"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects day 32",
+   "kind": "date",
+   "input": {
+    "text": "2026-01-32"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects one-digit month and day",
+   "kind": "date",
+   "input": {
+    "text": "2026-1-5"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a two-digit year",
+   "kind": "date",
+   "input": {
+    "text": "26-01-05"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a leading space",
+   "kind": "date",
+   "input": {
+    "text": " 2026-01-05"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a trailing space",
+   "kind": "date",
+   "input": {
+    "text": "2026-01-05 "
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a trailing newline",
+   "kind": "date",
+   "input": {
+    "text": "2026-01-05\n"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a time after the date",
+   "kind": "date",
+   "input": {
+    "text": "2026-01-05T00:00:00Z"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a Z after the date",
+   "kind": "date",
+   "input": {
+    "text": "2026-01-05Z"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects slashes",
+   "kind": "date",
+   "input": {
+    "text": "2026/01/05"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects no separators",
+   "kind": "date",
+   "input": {
+    "text": "20260105"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a three-digit day",
+   "kind": "date",
+   "input": {
+    "text": "2026-01-005"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a five-digit year",
+   "kind": "date",
+   "input": {
+    "text": "12026-01-05"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a plus sign",
+   "kind": "date",
+   "input": {
+    "text": "+2026-01-05"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a negative year",
+   "kind": "date",
+   "input": {
+    "text": "-2026-01-05"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects day-month-year",
+   "kind": "date",
+   "input": {
+    "text": "05-01-2026"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects Arabic-Indic digits",
+   "kind": "date",
+   "input": {
+    "text": "\u0662\u0660\u0662\u0666-\u0660\u0661-\u0660\u0665"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects full-width digits",
+   "kind": "date",
+   "input": {
+    "text": "\uff12\uff10\uff12\uff16-\uff10\uff11-\uff10\uff15"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "date: rejects a month name",
+   "kind": "date",
+   "input": {
+    "text": "2026-Jan-05"
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: December",
+   "kind": "card",
+   "input": {
+    "expMonth": 12,
+    "expYear": 2026
+   },
+   "expected": {
+    "expiresAt": 1798761599999
+   }
+  },
+  {
+   "name": "card: February in a leap year",
+   "kind": "card",
+   "input": {
+    "expMonth": 2,
+    "expYear": 2028
+   },
+   "expected": {
+    "expiresAt": 1835481599999
+   }
+  },
+  {
+   "name": "card: February in a common year",
+   "kind": "card",
+   "input": {
+    "expMonth": 2,
+    "expYear": 2027
+   },
+   "expected": {
+    "expiresAt": 1803859199999
+   }
+  },
+  {
+   "name": "card: a 30-day month",
+   "kind": "card",
+   "input": {
+    "expMonth": 4,
+    "expYear": 2027
+   },
+   "expected": {
+    "expiresAt": 1809129599999
+   }
+  },
+  {
+   "name": "card: January",
+   "kind": "card",
+   "input": {
+    "expMonth": 1,
+    "expYear": 2027
+   },
+   "expected": {
+    "expiresAt": 1801439999999
+   }
+  },
+  {
+   "name": "card: no month means December",
+   "kind": "card",
+   "input": {
+    "expMonth": null,
+    "expYear": 2027
+   },
+   "expected": {
+    "expiresAt": 1830297599999
+   }
+  },
+  {
+   "name": "card: a two-digit year is 2000 plus it",
+   "kind": "card",
+   "input": {
+    "expMonth": 5,
+    "expYear": 29
+   },
+   "expected": {
+    "expiresAt": 1874966399999
+   }
+  },
+  {
+   "name": "card: year 0 is 2000",
+   "kind": "card",
+   "input": {
+    "expMonth": 5,
+    "expYear": 0
+   },
+   "expected": {
+    "expiresAt": 959817599999
+   }
+  },
+  {
+   "name": "card: year 99 is 2099",
+   "kind": "card",
+   "input": {
+    "expMonth": 12,
+    "expYear": 99
+   },
+   "expected": {
+    "expiresAt": 4102444799999
+   }
+  },
+  {
+   "name": "card: a one-digit year",
+   "kind": "card",
+   "input": {
+    "expMonth": 3,
+    "expYear": 7
+   },
+   "expected": {
+    "expiresAt": 1175385599999
+   }
+  },
+  {
+   "name": "card: the smallest four-digit year",
+   "kind": "card",
+   "input": {
+    "expMonth": 6,
+    "expYear": 1000
+   },
+   "expected": {
+    "expiresAt": -30594585600001
+   }
+  },
+  {
+   "name": "card: the largest year",
+   "kind": "card",
+   "input": {
+    "expMonth": 12,
+    "expYear": 9999
+   },
+   "expected": {
+    "expiresAt": 253402300799999
+   }
+  },
+  {
+   "name": "card: a two-digit year and no month",
+   "kind": "card",
+   "input": {
+    "expMonth": null,
+    "expYear": 26
+   },
+   "expected": {
+    "expiresAt": 1798761599999
+   }
+  },
+  {
+   "name": "card: no expiry for no year",
+   "kind": "card",
+   "input": {
+    "expMonth": 5,
+    "expYear": null
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for no year and no month",
+   "kind": "card",
+   "input": {
+    "expMonth": null,
+    "expYear": null
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for a year of three digits (100)",
+   "kind": "card",
+   "input": {
+    "expMonth": 5,
+    "expYear": 100
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for a year of three digits (999)",
+   "kind": "card",
+   "input": {
+    "expMonth": 5,
+    "expYear": 999
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for a negative year",
+   "kind": "card",
+   "input": {
+    "expMonth": 5,
+    "expYear": -1
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for a year of five digits",
+   "kind": "card",
+   "input": {
+    "expMonth": 5,
+    "expYear": 10000
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for month 0",
+   "kind": "card",
+   "input": {
+    "expMonth": 0,
+    "expYear": 2027
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for month 13",
+   "kind": "card",
+   "input": {
+    "expMonth": 13,
+    "expYear": 2027
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for a negative month",
+   "kind": "card",
+   "input": {
+    "expMonth": -1,
+    "expYear": 2027
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "card: no expiry for a month out of range with a short year",
+   "kind": "card",
+   "input": {
+    "expMonth": 99,
+    "expYear": 29
+   },
+   "expected": {
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "identity: no documents",
+   "kind": "identity",
+   "input": {
+    "documents": []
+   },
+   "expected": {
+    "type": null,
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "identity: documents is null",
+   "kind": "identity",
+   "input": {
+    "documents": null
+   },
+   "expected": {
+    "type": null,
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "identity: a document with no expiresOn",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": null
+     }
+    ]
+   },
+   "expected": {
+    "type": null,
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "identity: documents whose dates can't be read",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2030-02-30"
+     },
+     {
+      "type": "idCard",
+      "expiresOn": "30/06/2030"
+     },
+     {
+      "type": "other",
+      "expiresOn": ""
+     }
+    ]
+   },
+   "expected": {
+    "type": null,
+    "expiresAt": null
+   }
+  },
+  {
+   "name": "identity: one passport is a passport",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2030-03-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "passport",
+    "expiresAt": 1898639999999
+   }
+  },
+  {
+   "name": "identity: one identity card is an identity",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "idCard",
+      "expiresOn": "2030-03-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1898639999999
+   }
+  },
+  {
+   "name": "identity: a driving licence is an identity",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "driversLicence",
+      "expiresOn": "2030-03-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1898639999999
+   }
+  },
+  {
+   "name": "identity: a type from a later version is an identity",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "residencePermit",
+      "expiresOn": "2030-03-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1898639999999
+   }
+  },
+  {
+   "name": "identity: the type is compared as stored, so Passport is not passport",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "Passport",
+      "expiresOn": "2030-03-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1898639999999
+   }
+  },
+  {
+   "name": "identity: an empty type is an identity",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "",
+      "expiresOn": "2030-03-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1898639999999
+   }
+  },
+  {
+   "name": "identity: a newer passport supersedes an old one that would open first",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2020-01-01"
+     },
+     {
+      "type": "passport",
+      "expiresOn": "2031-03-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "passport",
+    "expiresAt": 1930175999999
+   }
+  },
+  {
+   "name": "identity: the supersede holds in either order",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2031-03-01"
+     },
+     {
+      "type": "passport",
+      "expiresOn": "2020-01-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "passport",
+    "expiresAt": 1930175999999
+   }
+  },
+  {
+   "name": "identity: two passports that expire the same day are neither superseded",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2030-03-01"
+     },
+     {
+      "type": "passport",
+      "expiresOn": "2030-03-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "passport",
+    "expiresAt": 1898639999999
+   }
+  },
+  {
+   "name": "identity: a document of another type does not supersede",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2031-03-01"
+     },
+     {
+      "type": "idCard",
+      "expiresOn": "2026-06-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1780358399999
+   }
+  },
+  {
+   "name": "identity: a later document with an unreadable date does not supersede",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2026-03-01"
+     },
+     {
+      "type": "passport",
+      "expiresOn": "2031-02-30"
+     }
+    ]
+   },
+   "expected": {
+    "type": "passport",
+    "expiresAt": 1772409599999
+   }
+  },
+  {
+   "name": "identity: a later document with no date does not supersede",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "idCard",
+      "expiresOn": "2026-03-01"
+     },
+     {
+      "type": "idCard",
+      "expiresOn": null
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1772409599999
+   }
+  },
+  {
+   "name": "identity: three documents: the old passport is dropped and the licence opens first",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2026-05-01"
+     },
+     {
+      "type": "driversLicence",
+      "expiresOn": "2027-01-01"
+     },
+     {
+      "type": "passport",
+      "expiresOn": "2028-05-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1798847999999
+   }
+  },
+  {
+   "name": "identity: a passport that expires 60 days after an identity card still opens first (lead 274 against 183)",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "idCard",
+      "expiresOn": "2026-08-01"
+     },
+     {
+      "type": "passport",
+      "expiresOn": "2026-09-30"
+     }
+    ]
+   },
+   "expected": {
+    "type": "passport",
+    "expiresAt": 1790812799999
+   }
+  },
+  {
+   "name": "identity: the same, listed the other way round",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2026-09-30"
+     },
+     {
+      "type": "idCard",
+      "expiresOn": "2026-08-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "passport",
+    "expiresAt": 1790812799999
+   }
+  },
+  {
+   "name": "identity: a passport that expires 120 days after an identity card opens later, so the card is used",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2026-11-29"
+     },
+     {
+      "type": "idCard",
+      "expiresOn": "2026-08-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1785628799999
+   }
+  },
+  {
+   "name": "identity: equal alert windows: the earlier of the list wins (passport first)",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "2026-10-31"
+     },
+     {
+      "type": "idCard",
+      "expiresOn": "2026-08-01"
+     }
+    ]
+   },
+   "expected": {
+    "type": "passport",
+    "expiresAt": 1793491199999
+   }
+  },
+  {
+   "name": "identity: equal alert windows: the earlier of the list wins (card first)",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "idCard",
+      "expiresOn": "2026-08-01"
+     },
+     {
+      "type": "passport",
+      "expiresOn": "2026-10-31"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1785628799999
+   }
+  },
+  {
+   "name": "identity: an unreadable document is skipped and the next is used",
+   "kind": "identity",
+   "input": {
+    "documents": [
+     {
+      "type": "passport",
+      "expiresOn": "soon"
+     },
+     {
+      "type": "idCard",
+      "expiresOn": "2029-01-31"
+     }
+    ]
+   },
+   "expected": {
+    "type": "identity",
+    "expiresAt": 1864598399999
+   }
+  }
+ ]
+}

@@ -1,0 +1,786 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "no_two_step",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "noTwoStep: the site offers codes and none is linked",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "noTwoStep:l1",
+      "detail": {
+       "domain": "example.com",
+       "documentation": "https://example.com/2fa"
+      }
+     }
+    ],
+    "counts": {
+     "noTwoStep": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "noTwoStep: a linked code ends it",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": true,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "noTwoStep: a site the directory does not list is no finding",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "other.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "noTwoStep: documentation that is missing or not https is null",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "nodoc.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "insecure-doc.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "noTwoStep:l1",
+      "detail": {
+       "domain": "nodoc.example",
+       "documentation": null
+      }
+     },
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "noTwoStep:l2",
+      "detail": {
+       "domain": "insecure-doc.example",
+       "documentation": null
+      }
+     }
+    ],
+    "counts": {
+     "noTwoStep": 2
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "noTwoStep: the first listed domain in sorted order",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "z.example",
+       "example.com",
+       "bank.example",
+       "unknown.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "noTwoStep:l1",
+      "detail": {
+       "domain": "bank.example",
+       "documentation": "https://bank.example/help"
+      }
+     }
+    ],
+    "counts": {
+     "noTwoStep": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "noTwoStep: a linked passkey for the same domain ends it",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [
+       "p1"
+      ],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [
+     {
+      "id": "p1",
+      "rpId": "example.com",
+      "domains": [
+       "example.com"
+      ]
+     },
+     {
+      "id": "p2",
+      "rpId": "login.bank.example",
+      "domains": [
+       "bank.example"
+      ]
+     }
+    ],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "noTwoStep: a passkey for another domain, an unknown passkey id and a passkey that is not linked do not",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [
+       "p2"
+      ],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [
+       "nope"
+      ],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [
+     {
+      "id": "p1",
+      "rpId": "example.com",
+      "domains": [
+       "example.com"
+      ]
+     },
+     {
+      "id": "p2",
+      "rpId": "login.bank.example",
+      "domains": [
+       "bank.example"
+      ]
+     }
+    ],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "noTwoStep:l1",
+      "detail": {
+       "domain": "example.com",
+       "documentation": "https://example.com/2fa"
+      }
+     },
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "noTwoStep:l2",
+      "detail": {
+       "domain": "example.com",
+       "documentation": "https://example.com/2fa"
+      }
+     },
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l3"
+      ],
+      "context": "",
+      "id": "noTwoStep:l3",
+      "detail": {
+       "domain": "example.com",
+       "documentation": "https://example.com/2fa"
+      }
+     }
+    ],
+    "counts": {
+     "noTwoStep": 3
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "noTwoStep: a passkey for any of the login's domains ends it, even when another domain offers codes",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "bank.example",
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [
+       "p2"
+      ],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [
+     {
+      "id": "p1",
+      "rpId": "example.com",
+      "domains": [
+       "example.com"
+      ]
+     },
+     {
+      "id": "p2",
+      "rpId": "login.bank.example",
+      "domains": [
+       "bank.example"
+      ]
+     }
+    ],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "noTwoStep: a hidden password does not matter",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": true,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "noTwoStep:l1",
+      "detail": {
+       "domain": "example.com",
+       "documentation": "https://example.com/2fa"
+      }
+     },
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "noTwoStep:l2",
+      "detail": {
+       "domain": "example.com",
+       "documentation": "https://example.com/2fa"
+      }
+     }
+    ],
+    "counts": {
+     "noTwoStep": 2
+    },
+    "dismissed": [],
+    "score": null
+   }
+  }
+ ]
+}

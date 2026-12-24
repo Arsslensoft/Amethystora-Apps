@@ -1,0 +1,17 @@
+# pam_amethystora_any.so: the PAM module that lets polkit's prompt take the fingerprint, a security key or the password at
+# the same time (system_files/shared/etc/pam.d/polkit-1, AGENTS.md's Logins). It is loaded into polkit-agent-helper-1, which
+# runs as root, so it has no dependency but libc and links only libpam (pam-devel in the apps layer). 13-apps.sh installs
+# it as /usr/lib64/security/pam_amethystora_any.so.
+[package]
+name = "amethystora-pam-any"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pam_amethystora_any"
+crate-type = ["cdylib"]
+
+[dependencies]
+libc.workspace = true

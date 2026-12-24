@@ -1,0 +1,217 @@
+/* What every Amethystora window shares under its own stylesheet: the theme's colours handed to libadwaita,
+   so that its popovers, entries and menus are drawn in them too, and the pieces made to look like the
+   Electron pages' rather than like GTK's buttons. The colours themselves (--bg, --fg, --accent, ...) are
+   palette.rs's, on :root; each app's stylesheet mixes the rest from them. */
+
+:root {
+    --window-bg-color: var(--bg);
+    --window-fg-color: var(--fg);
+    --view-bg-color: var(--bg);
+    --view-fg-color: var(--fg);
+    --headerbar-bg-color: var(--bg);
+    --headerbar-fg-color: var(--fg);
+    --headerbar-backdrop-color: var(--bg);
+    --headerbar-shade-color: transparent;
+    --headerbar-darker-shade-color: transparent;
+    --sidebar-bg-color: color-mix(in oklab, var(--bg) 94%, var(--fg));
+    --sidebar-fg-color: var(--fg);
+    --sidebar-backdrop-color: color-mix(in oklab, var(--bg) 94%, var(--fg));
+    --sidebar-shade-color: transparent;
+    --card-bg-color: color-mix(in oklab, var(--surface) 40%, var(--bg));
+    --card-fg-color: var(--fg);
+    --dialog-bg-color: color-mix(in oklab, var(--surface) 30%, var(--bg));
+    --dialog-fg-color: var(--fg);
+    --popover-bg-color: color-mix(in oklab, var(--surface) 45%, var(--bg));
+    --popover-fg-color: var(--fg);
+    --thumbnail-bg-color: color-mix(in oklab, var(--surface) 45%, var(--bg));
+    --accent-bg-color: var(--accent);
+    --accent-fg-color: var(--on-accent);
+    --accent-color: var(--accent-text);
+    --destructive-bg-color: var(--destructive);
+    --destructive-fg-color: var(--on-destructive);
+    --destructive-color: var(--destructive-text);
+    --error-bg-color: var(--bad);
+    --error-color: var(--bad);
+    --success-bg-color: var(--ok);
+    --success-color: var(--ok);
+    --warning-bg-color: var(--warn);
+    --warning-color: var(--warn);
+    --border-color: color-mix(in oklab, var(--fg) 15%, transparent);
+    --shade-color: rgb(0 0 0 / 0.2);
+    --scrollbar-outline-color: transparent;
+}
+
+window.amethystora {
+    background: var(--bg);
+    color: var(--fg);
+}
+
+/* The window's buttons, over the top corner of the page when the page has no bar of its own there */
+windowcontrols.floating {
+    margin: 10px 12px;
+}
+
+/* The buttons the desktop puts at the start of the title bar, over the window's top corner, as macOS has them
+   (frame::start_controls). While they show, the window has the class controls-start, and each app's
+   stylesheet makes room for them there. */
+windowcontrols.start {
+    margin: 10px 16px;
+}
+
+/* The window's buttons as the desktop draws them (themed/window-controls-gtk4.css.tpl, which these windows
+   keep out with the rest of the desktop's gtk.css): three lights, close, minimize and maximize, in
+   Amethystora's own red, amber and green in every theme. Each glyph shows while the pointer is over the
+   buttons, and a window in the background turns its lights to the theme's foreground, faint, until the
+   pointer comes back. This stylesheet is above libadwaita's, so its rules win whatever their specificity. */
+windowcontrols {
+    border-spacing: 0;
+}
+
+/* The button is only the 24 px target round the light: 16 px of content and 4 px of padding */
+windowcontrols > button {
+    min-width: 16px;
+    min-height: 16px;
+    padding: 4px;
+    margin: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+}
+
+/* The light is the button's image: 10 px of glyph and 3 px around it make 16 px */
+windowcontrols > button > image {
+    padding: 3px;
+    -gtk-icon-size: 10px;
+    border-radius: 100%;
+    color: transparent;
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 62%);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
+    transition: background-color 150ms ease-out, box-shadow 150ms ease-out, color 120ms ease-out;
+}
+
+windowcontrols > button.close > image {
+    background-color: #f2566a;
+}
+
+windowcontrols > button.minimize > image {
+    background-color: #f4b740;
+}
+
+windowcontrols > button.maximize > image {
+    background-color: #3fca7e;
+}
+
+windowcontrols:hover > button > image {
+    color: rgba(0, 0, 0, 0.62);
+}
+
+windowcontrols > button.close:hover > image {
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22), 0 0 6px 1px rgba(242, 86, 106, 0.6);
+}
+
+windowcontrols > button.minimize:hover > image {
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22), 0 0 6px 1px rgba(244, 183, 64, 0.6);
+}
+
+windowcontrols > button.maximize:hover > image {
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22), 0 0 6px 1px rgba(63, 202, 126, 0.6);
+}
+
+windowcontrols > button.close:active > image {
+    background-color: shade(#f2566a, 0.82);
+}
+
+windowcontrols > button.minimize:active > image {
+    background-color: shade(#f4b740, 0.82);
+}
+
+windowcontrols > button.maximize:active > image {
+    background-color: shade(#3fca7e, 0.82);
+}
+
+/* A window in the background */
+windowcontrols > button:backdrop > image {
+    background-color: color-mix(in srgb, var(--fg) 20%, transparent);
+    background-image: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+windowcontrols:hover > button.close:backdrop > image {
+    background-color: #f2566a;
+}
+
+windowcontrols:hover > button.minimize:backdrop > image {
+    background-color: #f4b740;
+}
+
+windowcontrols:hover > button.maximize:backdrop > image {
+    background-color: #3fca7e;
+}
+
+/* The headerbar is only the window's buttons, over the page */
+window.amethystora headerbar {
+    background: none;
+    box-shadow: none;
+    min-height: 0;
+}
+
+selection {
+    background: var(--selection);
+    color: var(--selection-fg);
+}
+
+/* Buttons that are drawn as the pages drew theirs, not as GTK's */
+button.btn,
+button.link,
+button.plain {
+    background: none;
+    box-shadow: none;
+    border: none;
+    min-height: 0;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    outline-color: var(--accent);
+    font-weight: inherit;
+}
+
+button.btn:focus-visible,
+button.link:focus-visible,
+button.plain:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* The wordmark: its gaps in em of its lettering, so that it is the same mark at any size and zoom */
+.brand .wordmark gem {
+    margin-right: 0.055em;
+}
+
+.brand .product:dir(ltr) {
+    margin-left: 0.3em;
+}
+
+.brand .product:dir(rtl) {
+    margin-right: 0.3em;
+}
+
+.brand.stacked .product:dir(ltr),
+.brand.stacked .product:dir(rtl) {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+/* The stone's halo is the accent */
+gem {
+    color: var(--accent);
+}
+
+tooltip {
+    background: color-mix(in oklab, var(--surface) 70%, var(--bg));
+    color: var(--fg);
+    border: 1px solid color-mix(in oklab, var(--fg) 12%, transparent);
+    border-radius: 8px;
+    box-shadow: none;
+}

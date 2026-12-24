@@ -1,0 +1,504 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 2,
+ "check": "dated_duplicates",
+ "orderSensitive": true,
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "duplicate ids: the first accepted entry counts, and an ignored one (unknown type) does not take the id",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "zP+kGgq!hLQmtUktv%",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "c1",
+      "type": "gift-card",
+      "expiresAt": 1764892799999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764460800000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "c1"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:c1@2025-12-04",
+      "detail": {
+       "type": "card"
+      }
+     }
+    ],
+    "counts": {
+     "expired": 1
+    },
+    "dismissed": [],
+    "score": 71
+   }
+  },
+  {
+   "name": "duplicate ids: entries out of range (too large, zero) never take the id, the next accepted one does, and a later one is dropped",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "zP+kGgq!hLQmtUktv%",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 253402300800000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 0,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "passport",
+      "expiresAt": 1765152000000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764892799999,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "c1"
+      ],
+      "context": "2025-12-08",
+      "id": "expiring:c1@2025-12-08",
+      "detail": {
+       "type": "passport",
+       "days": 3
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "duplicate ids: the first accepted entry wins even when a later one is more urgent",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "zP+kGgq!hLQmtUktv%",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "c1",
+      "type": "sshKey",
+      "expiresAt": 1765756800000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "c1"
+      ],
+      "context": "2025-12-15",
+      "id": "expiring:c1@2025-12-15",
+      "detail": {
+       "type": "sshKey",
+       "days": 10
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "duplicate ids: the dismissal of the first accepted entry is the one that counts",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "zP+kGgq!hLQmtUktv%",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {
+       "expired": {
+        "at": 1764892800000,
+        "context": "2025-12-04"
+       }
+      }
+     },
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "expired:c1@2025-12-04"
+    ],
+    "score": 100
+   }
+  },
+  {
+   "name": "duplicate ids: a later entry is not dismissed by the dismissal of an earlier one, and does not count either",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "zP+kGgq!hLQmtUktv%",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {
+       "expired": {
+        "at": 1764892800000,
+        "context": "2025-12-04"
+       }
+      }
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "c1"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:c1@2025-12-04",
+      "detail": {
+       "type": "card"
+      }
+     }
+    ],
+    "counts": {
+     "expired": 1
+    },
+    "dismissed": [],
+    "score": 71
+   }
+  },
+  {
+   "name": "duplicate ids: a duplicate counts once in the score, whatever its pin",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "zP+kGgq!hLQmtUktv%",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": true,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "c1"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:c1@2025-12-04",
+      "detail": {
+       "type": "card"
+      }
+     }
+    ],
+    "counts": {
+     "expired": 1
+    },
+    "dismissed": [],
+    "score": 71
+   }
+  }
+ ]
+}

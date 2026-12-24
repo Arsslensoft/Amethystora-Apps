@@ -1,0 +1,414 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 2,
+ "check": "mixed_phase2",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "mixed: findings of every phase 2 kind beside phase 1 ones, sorted, counted and scored",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": 1721692800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "QZR&EagKu###+h#7*G",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "Site l3",
+      "username": "",
+      "password": "QZR&EagKu###+h#7*G",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l3.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l3.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [
+       "bFJ$rX??zK8%9h?tAE"
+      ],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l4",
+      "name": "Site l4",
+      "username": "",
+      "password": "bFJ$rX??zK8%9h?tAE",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l5",
+      "name": "Site l5",
+      "username": "",
+      "password": "J7Pn4qZWqBC37vNGEV",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://l5.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l5.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": true,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l6",
+      "name": "Site l6",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://p.example",
+        "match": null
+       }
+      ],
+      "domains": [
+       "p.example"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l7",
+      "name": "Site l7",
+      "username": "",
+      "password": null,
+      "hiddenPassword": true,
+      "uris": [
+       {
+        "uri": "https://l7.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l7.example.com"
+      ],
+      "passwordChangedAt": 1687132800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1764547199999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c2",
+      "type": "passport",
+      "expiresAt": 1785628799999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "k1",
+      "type": "sshKey",
+      "expiresAt": 1767484800000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "i1",
+      "type": "identity",
+      "expiresAt": 1798847999999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "k2",
+      "type": "pgpKey",
+      "expiresAt": 1770076800000,
+      "pinned": true,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {
+     "password": 100
+    },
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {
+      "p.example": {}
+     }
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "exposed",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "exposed:l1",
+      "detail": {
+       "count": 100
+      }
+     },
+     {
+      "kind": "reused",
+      "severity": "high",
+      "itemIds": [
+       "l2",
+       "l3"
+      ],
+      "context": "",
+      "id": "reused:l2,l3",
+      "detail": {
+       "size": 2
+      }
+     },
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 0,
+       "guessesLog10": 0.48
+      }
+     },
+     {
+      "kind": "unsecured",
+      "severity": "high",
+      "itemIds": [
+       "l5"
+      ],
+      "context": "",
+      "id": "unsecured:l5",
+      "detail": {
+       "uris": [
+        "http://l5.example.com"
+       ]
+      }
+     },
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "old:l1",
+      "detail": {
+       "days": 500
+      }
+     },
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "c1"
+      ],
+      "context": "2025-11-30",
+      "id": "expired:c1@2025-11-30",
+      "detail": {
+       "type": "card"
+      }
+     },
+     {
+      "kind": "historyReused",
+      "severity": "info",
+      "itemIds": [
+       "l4"
+      ],
+      "context": "",
+      "id": "historyReused:l4",
+      "detail": {
+       "with": [
+        "l3"
+       ]
+      }
+     },
+     {
+      "kind": "passkeyAvailable",
+      "severity": "info",
+      "itemIds": [
+       "l6"
+      ],
+      "context": "",
+      "id": "passkeyAvailable:l6",
+      "detail": {
+       "domain": "p.example"
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "c2"
+      ],
+      "context": "2026-08-01",
+      "id": "expiring:c2@2026-08-01",
+      "detail": {
+       "type": "passport",
+       "days": 239
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "k1"
+      ],
+      "context": "2026-01-04",
+      "id": "expiring:k1@2026-01-04",
+      "detail": {
+       "type": "sshKey",
+       "days": 30
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "k2"
+      ],
+      "context": "2026-02-03",
+      "id": "expiring:k2@2026-02-03",
+      "detail": {
+       "type": "pgpKey",
+       "days": 60
+      }
+     },
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l4"
+      ],
+      "context": "",
+      "id": "missingFields:l4",
+      "detail": {
+       "password": false,
+       "website": true
+      }
+     },
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l6"
+      ],
+      "context": "",
+      "id": "missingFields:l6",
+      "detail": {
+       "password": true,
+       "website": false
+      }
+     }
+    ],
+    "counts": {
+     "exposed": 1,
+     "reused": 1,
+     "weak": 1,
+     "unsecured": 1,
+     "old": 1,
+     "expired": 1,
+     "historyReused": 1,
+     "passkeyAvailable": 1,
+     "expiring": 3,
+     "missingFields": 2
+    },
+    "dismissed": [],
+    "score": 52
+   }
+  }
+ ]
+}

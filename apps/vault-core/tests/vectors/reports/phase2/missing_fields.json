@@ -1,0 +1,373 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 2,
+ "check": "missing_fields",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "missingFields: no password, no website, and both",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "7BbCDRkiN8V3ZM!j9h",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "Site l3",
+      "username": "",
+      "password": "",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l4",
+      "name": "Site l4",
+      "username": "",
+      "password": "QMqwQ?!?7vgYr7n&RL",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l4.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l4.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "missingFields:l1",
+      "detail": {
+       "password": true,
+       "website": false
+      }
+     },
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "missingFields:l2",
+      "detail": {
+       "password": false,
+       "website": true
+      }
+     },
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l3"
+      ],
+      "context": "",
+      "id": "missingFields:l3",
+      "detail": {
+       "password": true,
+       "website": true
+      }
+     }
+    ],
+    "counts": {
+     "missingFields": 3
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "missingFields: a hidden password is not a missing one",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": null,
+      "hiddenPassword": true,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": null,
+      "hiddenPassword": true,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "",
+      "id": "missingFields:l2",
+      "detail": {
+       "password": false,
+       "website": true
+      }
+     }
+    ],
+    "counts": {
+     "missingFields": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "missingFields: a blank address is no website, a regular expression or never rule is one",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "K+n!mJKnVJeHXEU6Hm",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "   ",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "VvLKsKVPDQMM4Qr2Cw",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "",
+        "match": null
+       },
+       {
+        "uri": " x ",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "Site l3",
+      "username": "",
+      "password": "pXDPvk3Y%W&?FAD?yz",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "^https://.*$",
+        "match": 4
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l4",
+      "name": "Site l4",
+      "username": "",
+      "password": "m3e$C8u$ZZwvPHFGgX",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://never.example",
+        "match": 5
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "missingFields",
+      "severity": "info",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "missingFields:l1",
+      "detail": {
+       "password": false,
+       "website": true
+      }
+     }
+    ],
+    "counts": {
+     "missingFields": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  }
+ ]
+}

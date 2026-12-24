@@ -1,0 +1,1278 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "dismissals",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "dismissal: a weak finding the person dismissed after the password was set",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 1000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "weak": {
+        "at": 2000,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "weak:l1"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: an entry older than the last password change no longer counts",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 3000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "weak": {
+        "at": 2000,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 0,
+       "guessesLog10": 0.48
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: an entry made at the moment the password changed still counts",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 3000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "weak": {
+        "at": 3000,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "weak:l1"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: without passwordChangedAt any entry counts",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "weak": {
+        "at": 0,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "weak:l1"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: exposed is dismissed whatever the entry's context says",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "exposed": {
+        "at": 5,
+        "context": "whatever"
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {
+     "kL9#mQ2$vR7!": 2
+    },
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "exposed:l1"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: an entry for another kind dismisses nothing",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "weak": {
+        "at": 5,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {
+     "kL9#mQ2$vR7!": 2
+    },
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "exposed",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "exposed:l1",
+      "detail": {
+       "count": 2
+      }
+     }
+    ],
+    "counts": {
+     "exposed": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: kinds that don't depend on the password ignore passwordChangedAt",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://a.example.com",
+        "match": null
+       }
+      ],
+      "domains": [],
+      "passwordChangedAt": 9000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "unsecured": {
+        "at": 1000,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "unsecured:l1"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: the legacy \"no code\" entry at 0 dismisses noTwoStep",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": 5000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "noTwoStep": {
+        "at": 0,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "noTwoStep:l1"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: a reused group is dismissed when every login in it carries the entry for this group",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 10,
+        "context": "l1,l2"
+       }
+      }
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 10,
+        "context": "l1,l2"
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "reused:l1,l2"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: one login without the entry keeps a reused group alert, and a new member alerts again",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l3",
+      "name": "",
+      "username": "",
+      "password": "8fJ#2kLq!zP0wX",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 10,
+        "context": "l3,l4"
+       }
+      }
+     },
+     {
+      "id": "l4",
+      "name": "",
+      "username": "",
+      "password": "8fJ#2kLq!zP0wX",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l5",
+      "name": "",
+      "username": "",
+      "password": "G7$kq!2Lm#9vZp@4",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 10,
+        "context": "l5,l6"
+       }
+      }
+     },
+     {
+      "id": "l6",
+      "name": "",
+      "username": "",
+      "password": "G7$kq!2Lm#9vZp@4",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 10,
+        "context": "l5,l6"
+       }
+      }
+     },
+     {
+      "id": "l7",
+      "name": "",
+      "username": "",
+      "password": "G7$kq!2Lm#9vZp@4",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "reused",
+      "severity": "high",
+      "itemIds": [
+       "l3",
+       "l4"
+      ],
+      "context": "",
+      "id": "reused:l3,l4",
+      "detail": {
+       "size": 2
+      }
+     },
+     {
+      "kind": "reused",
+      "severity": "high",
+      "itemIds": [
+       "l5",
+       "l6",
+       "l7"
+      ],
+      "context": "",
+      "id": "reused:l5,l6,l7",
+      "detail": {
+       "size": 3
+      }
+     }
+    ],
+    "counts": {
+     "reused": 2
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: a reused entry written before a member changed its password no longer counts",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 3000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 2000,
+        "context": "l1,l2"
+       }
+      }
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": "kL9#mQ2$vR7!",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 2000,
+        "context": "l1,l2"
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "reused",
+      "severity": "high",
+      "itemIds": [
+       "l1",
+       "l2"
+      ],
+      "context": "",
+      "id": "reused:l1,l2",
+      "detail": {
+       "size": 2
+      }
+     }
+    ],
+    "counts": {
+     "reused": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: a compromised site dismissed for the breach date it was shown with",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "compromisedSite": {
+        "at": 10,
+        "context": "2024-06-01"
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "compromisedSite:l1@2024-06-01"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: a newer breach on the same site alerts again",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "compromisedSite": {
+        "at": 10,
+        "context": "2024-01-01"
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l1@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Alpha",
+        "Beta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: an entry for a later date covers an earlier breach",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "compromisedSite": {
+        "at": 10,
+        "context": "2025-01-01"
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "compromisedSite:l1@2024-06-01"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: a compromised-site entry made before the password changed no longer counts, one made after does",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": 1710460800000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "compromisedSite": {
+        "at": 1709251200000,
+        "context": "2024-06-01"
+       }
+      }
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": 1710460800000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "compromisedSite": {
+        "at": 1711929600000,
+        "context": "2024-06-01"
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l1@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Beta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 1
+    },
+    "dismissed": [
+     "compromisedSite:l2@2024-06-01"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissal: dismissed ids are sorted and the counts leave them out",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "weak": {
+        "at": 1,
+        "context": ""
+       }
+      }
+     },
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "http://a.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "example.com"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "unsecured": {
+        "at": 1,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {
+      "example.com": {
+       "documentation": "https://example.com/2fa"
+      },
+      "bank.example": {
+       "documentation": "https://bank.example/help"
+      },
+      "insecure-doc.example": {
+       "documentation": "http://insecure-doc.example/2fa"
+      },
+      "nodoc.example": {}
+     },
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "noTwoStep",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "noTwoStep:l1",
+      "detail": {
+       "domain": "example.com",
+       "documentation": "https://example.com/2fa"
+      }
+     }
+    ],
+    "counts": {
+     "noTwoStep": 1
+    },
+    "dismissed": [
+     "unsecured:l1",
+     "weak:l2"
+    ],
+    "score": null
+   }
+  }
+ ]
+}

@@ -1,0 +1,1104 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "compromised_site",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "compromisedSite: the password is older than both breaches",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": 1672531200000,
+      "addedAt": 1577836800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l1@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Alpha",
+        "Beta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: only the breaches after the password count",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": 1710460800000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l1@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Beta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: a password newer than every breach is no finding",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": 1735689600000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: a password changed on the breach day is not older, one a millisecond before is",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "delta.example"
+      ],
+      "passwordChangedAt": 1651363200000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "delta.example"
+      ],
+      "passwordChangedAt": 1651363199999,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "2022-05-01",
+      "id": "compromisedSite:l2@2022-05-01",
+      "detail": {
+       "breaches": [
+        "Delta"
+       ],
+       "breachDate": "2022-05-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: a breach that took no passwords is ignored",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "gamma.example"
+      ],
+      "passwordChangedAt": 1577836800000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: without passwordChangedAt a login made in Kemlock dates from addedAt",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1672531200000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1710460800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1735689600000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l1@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Alpha",
+        "Beta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     },
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l2@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Beta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 2
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: an imported login without passwordChangedAt is older than every breach",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1748736000000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "delta.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1748736000000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": 1735689600000,
+      "addedAt": 1672531200000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l1@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Alpha",
+        "Beta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     },
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "2022-05-01",
+      "id": "compromisedSite:l2@2022-05-01",
+      "detail": {
+       "breaches": [
+        "Delta"
+       ],
+       "breachDate": "2022-05-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 2
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: the domain must be one of the login's; several domains name all their breaches, sorted by name",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "notalpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "delta.example",
+       "alpha.example"
+      ],
+      "passwordChangedAt": 1577836800000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l3",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 1577836800000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l2"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l2@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Alpha",
+        "Beta",
+        "Delta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: a hidden password is still checked, since only dates are used",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": true,
+      "uris": [],
+      "domains": [
+       "alpha.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Alpha",
+       "Alpha",
+       "alpha.example",
+       "2024-01-01",
+       "2024-02-01",
+       1000,
+       1
+      ],
+      [
+       "Beta",
+       "Beta Inc",
+       "alpha.example",
+       "2024-06-01",
+       "2024-07-01",
+       500,
+       1
+      ],
+      [
+       "Gamma",
+       "Gamma",
+       "gamma.example",
+       "2024-03-15",
+       "2024-04-01",
+       900,
+       0
+      ],
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2024-06-01",
+      "id": "compromisedSite:l1@2024-06-01",
+      "detail": {
+       "breaches": [
+        "Alpha",
+        "Beta"
+       ],
+       "breachDate": "2024-06-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "compromisedSite: the finding id carries the newest breach date",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": null,
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "delta.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": true,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [
+      [
+       "Delta",
+       "Delta",
+       "delta.example",
+       "2022-05-01",
+       "2022-06-01",
+       100,
+       1
+      ]
+     ],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "compromisedSite",
+      "severity": "critical",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "2022-05-01",
+      "id": "compromisedSite:l1@2022-05-01",
+      "detail": {
+       "breaches": [
+        "Delta"
+       ],
+       "breachDate": "2022-05-01"
+      }
+     }
+    ],
+    "counts": {
+     "compromisedSite": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  }
+ ]
+}
