@@ -26,9 +26,6 @@ The apps and services of [Amethystora](https://github.com/Arsslensoft/Amethystor
 tested, signed and published from here as one layer, and Amethystora pins it by digest instead of compiling it again for
 every commit.
 
-> [!NOTE]
-> The move out of the Amethystora repository is under way. Until it is done, Amethystora still builds these itself.
-
 ## What is here
 
 - [`apps/`](apps): the workspace. One program holds every window (the Manual, Security, Updates, Notes, Logs, Backups,
