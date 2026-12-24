@@ -27,6 +27,18 @@ moved="$(grep -n '^skopeo copy ' scripts/publish.sh | cut -d: -f1)"
 ! grep -nE '^\s*[a-z-]+: write' "${build}" .github/workflows/apps.yml || fail "only publish.yml may grant a write permission"
 ! grep -n 'secrets' .github/workflows/apps.yml || fail "apps.yml may pass no secret on"
 ! grep -rn 'secrets: inherit' .github/workflows || fail "a workflow passes on the secrets it names, not every one"
+# The jobs that publish take their caller's token, which a permissions line of the workflow's or of their own would take
+# away; every other job names a token that only reads
+! grep -n '^permissions:' "${build}" || fail "${build}: its publishing jobs need their caller's permissions"
+token() { awk -v job="  $1:" '$0 == job {on = 1; next} on && /^  [a-z]/ {exit} on && /^    permissions:/ {print; getline; print}' "${build}"; }
+for name in layer; do
+    [[ -z "$(token "${name}")" ]] || fail "${build}: ${name} publishes with its caller's permissions, and names none"
+done
+for name in plan half; do
+    [[ "$(token "${name}")" == $'    permissions:\n      contents: read' ]] || fail "${build}: ${name} may only read"
+done
+[[ "$(sed -n '/^jobs:/,$p' "${build}" | grep -cE '^  [a-z-]+:$')" == 3 ]] || fail "${build}: say here whether a new job publishes"
+grep -qx '      packages: write' .github/workflows/publish.yml || fail "publish.yml must grant the permission to publish"
 grep -q "^    if: github.ref == 'refs/heads/main'$" .github/workflows/publish.yml || fail "publish.yml must run on main alone"
 [[ "$(grep -c "inputs.publish && github.ref == 'refs/heads/main'" "${build}")" == 2 ]] ||
     fail "${build}: the environment and PUBLISH must each ask for publish and main"

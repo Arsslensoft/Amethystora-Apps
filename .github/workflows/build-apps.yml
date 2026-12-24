@@ -17,8 +17,8 @@ on:
         description: "The cosign key, of the release environment: publish.yml alone passes it"
         required: false
 
-permissions: {}
-
+# No permissions here, on purpose: a job that names none then gets its caller's (publish.yml's packages: write), where
+# `permissions: {}` would leave it nothing to publish with. Every job that does not publish names its own
 jobs:
   # The base image resolved to a digest and checked, and everything a build downloads that is not a package or a crate,
   # once, for both halves
