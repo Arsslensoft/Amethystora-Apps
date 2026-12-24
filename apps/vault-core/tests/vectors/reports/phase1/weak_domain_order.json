@@ -1,0 +1,70 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "weak_domain_order",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "weak: the domains are sorted before they are user inputs, whatever order they are stored in",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Larkspur Mail",
+      "username": "alex@larkspur.example",
+      "password": "larkspur2024",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [
+       "mailbox.example",
+       "larkspur.example"
+      ],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 1,
+       "guessesLog10": 5.91
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  }
+ ]
+}

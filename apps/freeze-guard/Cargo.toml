@@ -1,0 +1,18 @@
+# amethystora-freeze-guard: keeps the desktop answering when a program takes all of the memory, and answers the
+# rescue key (Ctrl+Alt+Shift+Esc). It is in the apps workspace, but shares nothing with the GTK apps: no
+# amethystora-ui, no GTK. 13-apps.sh installs it as /usr/libexec/amethystora-freeze-guard, and the user unit
+# amethystora-freeze-guard.service runs it in each account's session.
+[package]
+name = "amethystora-freeze-guard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The main loop, D-Bus and the .desktop files' names, as the phone link uses them
+gio = "0.22"
+glib = "0.22"
+# The signals this process gets, and the file the kernel answers on, in the main loop
+glib-unix = "0.22"
+libc = { workspace = true }

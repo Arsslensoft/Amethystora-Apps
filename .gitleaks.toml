@@ -9,3 +9,23 @@ description = "Made-up secrets in tests"
 paths = [
     '''(^|/)tests/''',
 ]
+
+[[allowlists]]
+description = "zxcvbn's frequency lists of common passwords and words, which the strength estimator ranks guesses against: no secrets"
+paths = [
+    '''^apps/vault-core/assets/reports/strength_data\.json$''',
+]
+
+[[allowlists]]
+description = "Made-up tokens that in-file tests hold the agent's secret finder to, and the Vault writing a key's PEM header: no secrets"
+condition = "AND"
+regexTarget = "match"
+paths = [
+    '''^apps/agent-tools/src/routines\.rs$''',
+    '''^apps/vault-core/src/sync/(convert|plain)\.rs$''',
+]
+regexes = [
+    '''ghp_0123456789abcdef0123456789abcdef0123''',
+    '''AKIAABCDEFGHIJKLMNOP''',
+    '''-----BEGIN (OPENSSH )?PRIVATE KEY-----(\\n"|\{\})''',
+]

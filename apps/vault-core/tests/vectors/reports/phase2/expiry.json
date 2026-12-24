@@ -1,0 +1,1400 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 2,
+ "check": "expiry",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "expiring: a card is expiring on the last day of its lead time (61 days) and not a millisecond before",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "zP+kGgq!hLQmtUktv%",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "card",
+      "expiresAt": 1770249599999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "card",
+      "expiresAt": 1770249600000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d3",
+      "type": "card",
+      "expiresAt": 1770249605000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2026-02-04",
+      "id": "expiring:d1@2026-02-04",
+      "detail": {
+       "type": "card",
+       "days": 61
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "expiring: a identity is expiring on the last day of its lead time (183 days) and not a millisecond before",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "$h+UNHY#YdYp4rkNAs",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "identity",
+      "expiresAt": 1780790399999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "identity",
+      "expiresAt": 1780790400000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d3",
+      "type": "identity",
+      "expiresAt": 1780790405000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2026-06-06",
+      "id": "expiring:d1@2026-06-06",
+      "detail": {
+       "type": "identity",
+       "days": 183
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "expiring: a passport is expiring on the last day of its lead time (274 days) and not a millisecond before",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "gUUP!g&QtD#pHrsb52",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "passport",
+      "expiresAt": 1788652799999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "passport",
+      "expiresAt": 1788652800000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d3",
+      "type": "passport",
+      "expiresAt": 1788652805000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2026-09-05",
+      "id": "expiring:d1@2026-09-05",
+      "detail": {
+       "type": "passport",
+       "days": 274
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "expiring: a pgpKey is expiring on the last day of its lead time (60 days) and not a millisecond before",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "tRpVZ7w9Qq98hJWU%d",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "pgpKey",
+      "expiresAt": 1770163199999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "pgpKey",
+      "expiresAt": 1770163200000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d3",
+      "type": "pgpKey",
+      "expiresAt": 1770163205000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2026-02-03",
+      "id": "expiring:d1@2026-02-03",
+      "detail": {
+       "type": "pgpKey",
+       "days": 60
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "expiring: a sshKey is expiring on the last day of its lead time (60 days) and not a millisecond before",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "gq9ZRCf*Rk6rEpV8e3",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "sshKey",
+      "expiresAt": 1770163199999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "sshKey",
+      "expiresAt": 1770163200000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d3",
+      "type": "sshKey",
+      "expiresAt": 1770163205000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2026-02-03",
+      "id": "expiring:d1@2026-02-03",
+      "detail": {
+       "type": "sshKey",
+       "days": 60
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 1
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "expiring: the expiry day itself has days 0, and the last instant is still valid",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "wYZga&g5d75te84fcP",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "card",
+      "expiresAt": 1764892800000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "card",
+      "expiresAt": 1764892800001,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d3",
+      "type": "card",
+      "expiresAt": 1764979199999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d4",
+      "type": "card",
+      "expiresAt": 1764979200000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2025-12-05",
+      "id": "expiring:d1@2025-12-05",
+      "detail": {
+       "type": "card",
+       "days": 0
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d2"
+      ],
+      "context": "2025-12-05",
+      "id": "expiring:d2@2025-12-05",
+      "detail": {
+       "type": "card",
+       "days": 0
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d3"
+      ],
+      "context": "2025-12-05",
+      "id": "expiring:d3@2025-12-05",
+      "detail": {
+       "type": "card",
+       "days": 0
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d4"
+      ],
+      "context": "2025-12-06",
+      "id": "expiring:d4@2025-12-06",
+      "detail": {
+       "type": "card",
+       "days": 1
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 4
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "expired: one millisecond after the last valid instant, and the context is the expiry date",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "SjyM&*n7RTdhK3uhd8",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "card",
+      "expiresAt": 1764892799999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "sshKey",
+      "expiresAt": 1761436800000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d3",
+      "type": "pgpKey",
+      "expiresAt": 1764892799999,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:d1@2025-12-04",
+      "detail": {
+       "type": "card"
+      }
+     },
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "d2"
+      ],
+      "context": "2025-10-26",
+      "id": "expired:d2@2025-10-26",
+      "detail": {
+       "type": "sshKey"
+      }
+     },
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "d3"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:d3@2025-12-04",
+      "detail": {
+       "type": "pgpKey"
+      }
+     }
+    ],
+    "counts": {
+     "expired": 3
+    },
+    "dismissed": [],
+    "score": 63
+   }
+  },
+  {
+   "name": "expiring: a card is expiring from the 61st day before its last month ends",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "ee?C2k9c*r&VpgFv+X",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "c1",
+      "type": "card",
+      "expiresAt": 1772323199999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c2",
+      "type": "card",
+      "expiresAt": 1769903999999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c3",
+      "type": "card",
+      "expiresAt": 1770595199999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c4",
+      "type": "card",
+      "expiresAt": 1767225599999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c5",
+      "type": "card",
+      "expiresAt": 1764547199999,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "c5"
+      ],
+      "context": "2025-11-30",
+      "id": "expired:c5@2025-11-30",
+      "detail": {
+       "type": "card"
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "c2"
+      ],
+      "context": "2026-01-31",
+      "id": "expiring:c2@2026-01-31",
+      "detail": {
+       "type": "card",
+       "days": 57
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "c4"
+      ],
+      "context": "2025-12-31",
+      "id": "expiring:c4@2025-12-31",
+      "detail": {
+       "type": "card",
+       "days": 26
+      }
+     }
+    ],
+    "counts": {
+     "expired": 1,
+     "expiring": 2
+    },
+    "dismissed": [],
+    "score": 88
+   }
+  },
+  {
+   "name": "expiring: an identity document 6 months ahead, a passport 9, and the lead times differ by type",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "Na$FCzgvQ$a8DL3gC3",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "i1",
+      "type": "identity",
+      "expiresAt": 1780703999999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "i2",
+      "type": "identity",
+      "expiresAt": 1780790399999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "i3",
+      "type": "identity",
+      "expiresAt": 1780876799999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "p1",
+      "type": "passport",
+      "expiresAt": 1788652799999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "p2",
+      "type": "passport",
+      "expiresAt": 1788739199999,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "i1"
+      ],
+      "context": "2026-06-05",
+      "id": "expiring:i1@2026-06-05",
+      "detail": {
+       "type": "identity",
+       "days": 182
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "i2"
+      ],
+      "context": "2026-06-06",
+      "id": "expiring:i2@2026-06-06",
+      "detail": {
+       "type": "identity",
+       "days": 183
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "p1"
+      ],
+      "context": "2026-09-05",
+      "id": "expiring:p1@2026-09-05",
+      "detail": {
+       "type": "passport",
+       "days": 274
+      }
+     }
+    ],
+    "counts": {
+     "expiring": 3
+    },
+    "dismissed": [],
+    "score": 100
+   }
+  },
+  {
+   "name": "expired ranks above expiring, and the findings sort by severity, kind and id",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "fRUX&ADkjhydkkBZe8",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1721692800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "#deUjqS$LzrsZxX*dg",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "a1",
+      "type": "card",
+      "expiresAt": 1765152000000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "b1",
+      "type": "passport",
+      "expiresAt": 1764633600000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "c1",
+      "type": "sshKey",
+      "expiresAt": 1765670400000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d1",
+      "type": "identity",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "old",
+      "severity": "medium",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "old:l1",
+      "detail": {
+       "days": 500
+      }
+     },
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "b1"
+      ],
+      "context": "2025-12-02",
+      "id": "expired:b1@2025-12-02",
+      "detail": {
+       "type": "passport"
+      }
+     },
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:d1@2025-12-04",
+      "detail": {
+       "type": "identity"
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "a1"
+      ],
+      "context": "2025-12-08",
+      "id": "expiring:a1@2025-12-08",
+      "detail": {
+       "type": "card",
+       "days": 3
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "c1"
+      ],
+      "context": "2025-12-14",
+      "id": "expiring:c1@2025-12-14",
+      "detail": {
+       "type": "sshKey",
+       "days": 9
+      }
+     }
+    ],
+    "counts": {
+     "old": 1,
+     "expired": 2,
+     "expiring": 2
+    },
+    "dismissed": [],
+    "score": 71
+   }
+  },
+  {
+   "name": "expiry: an unknown type and an expiresAt out of range are ignored, and do not count in the score",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "P%s*xq+XBujmcxnF!f",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "gift-card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "card",
+      "expiresAt": 0,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d3",
+      "type": "card",
+      "expiresAt": -5,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d4",
+      "type": "card",
+      "expiresAt": 253402300800000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d5",
+      "type": "card",
+      "expiresAt": 253402300799999,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d6",
+      "type": "card",
+      "expiresAt": 1,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "d6"
+      ],
+      "context": "1970-01-01",
+      "id": "expired:d6@1970-01-01",
+      "detail": {
+       "type": "card"
+      }
+     }
+    ],
+    "counts": {
+     "expired": 1
+    },
+    "dismissed": [],
+    "score": 79
+   }
+  },
+  {
+   "name": "expiry: dated items alone are findings with no score",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "identity",
+      "expiresAt": 1764979200000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:d1@2025-12-04",
+      "detail": {
+       "type": "card"
+      }
+     },
+     {
+      "kind": "expiring",
+      "severity": "info",
+      "itemIds": [
+       "d2"
+      ],
+      "context": "2025-12-06",
+      "id": "expiring:d2@2025-12-06",
+      "detail": {
+       "type": "identity",
+       "days": 1
+      }
+     }
+    ],
+    "counts": {
+     "expired": 1,
+     "expiring": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "expiry: a pinned dated item counts double in the score",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "Site l1",
+      "username": "",
+      "password": "bah8MYf%DbsfUs?e8N",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l1.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l1.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     },
+     {
+      "id": "l2",
+      "name": "Site l2",
+      "username": "",
+      "password": "fYHba!8!KpXYM#r2!Y",
+      "hiddenPassword": false,
+      "uris": [
+       {
+        "uri": "https://l2.example.com",
+        "match": null
+       }
+      ],
+      "domains": [
+       "l2.example.com"
+      ],
+      "passwordChangedAt": 1764028800000,
+      "addedAt": 1763164800000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": true,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [
+     {
+      "id": "d1",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": true,
+      "healthIgnore": {}
+     },
+     {
+      "id": "d2",
+      "type": "card",
+      "expiresAt": 1764806400000,
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "d1"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:d1@2025-12-04",
+      "detail": {
+       "type": "card"
+      }
+     },
+     {
+      "kind": "expired",
+      "severity": "medium",
+      "itemIds": [
+       "d2"
+      ],
+      "context": "2025-12-04",
+      "id": "expired:d2@2025-12-04",
+      "detail": {
+       "type": "card"
+      }
+     }
+    ],
+    "counts": {
+     "expired": 2
+    },
+    "dismissed": [],
+    "score": 71
+   }
+  }
+ ]
+}

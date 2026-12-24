@@ -10,3 +10,59 @@ files of those projects and are modified for Amethystora.
 Amethystora is built from the packages of Fedora Linux. Fedora and the Fedora logo are
 trademarks of Red Hat, Inc. Amethystora is not provided, supported or endorsed by the
 Fedora Project or by Red Hat.
+
+The apps are built with the Rust crates that build_files/build-apps.sh lists in out/licenses/CRATES of the layer, each
+with the licence it is used under and the licence and notice files it ships. Most are under the MIT License or the Apache
+License, version 2.0; ICU4X, which writes the dates, numbers and lists, is under the Unicode License, version 3.
+
+  - gtk-rs     https://gtk-rs.org
+  - ICU4X      https://github.com/unicode-org/icu4x
+
+The file-watch sensor in usr/libexec/amethystora-sensor (apps/sensor/) is one
+more program of the same build, which watches the files the audit rules watch
+without their per-system-call cost (plans/done/PLAN-audit-cost.md). Its BPF
+object is Amethystora's own code, under the GNU General Public License, version
+2, or the BSD 2-Clause License at your option, so it may use the kernel's
+GPL-only BPF helpers; that licence ships in usr/share/licenses/amethystora-sensor.
+It wraps the kernel's libbpf through the libbpf-rs and libbpf-sys crates, under
+the GNU Lesser General Public License, version 2.1, or the BSD 2-Clause License;
+these and its other crates are in the list beside the apps'. It links the libbpf
+the image already carries, nothing of it vendored.
+
+The layer also carries potion-base-8M, a static embedding model by MinishLab made with Model2Vec, under the MIT License,
+unchanged (build_files/model.sh names its revision and checksums), and the Node.js of Fedora with the libraries it needs,
+which only runs Amethystora's build-time checks and reaches no image.
+
+  - potion-base-8M  https://huggingface.co/minishlab/potion-base-8M
+
+The phone link, usr/libexec/amethystora-connect (apps/connect/), the Phone app
+(apps/phone/) and the connect module of Amethystora UI, are Amethystora's own,
+under Apache-2.0, and speak the protocol the KDE Connect app on an Android
+phone speaks, so that phone works with them. They were written from a
+description of that protocol and not from the code of KDE Connect, GSConnect or
+Valent, none of which is in the image.
+
+Amethystora Vault (apps/vault-core, apps/vault-service, apps/vault-pkcs11 and the
+Vault window) is Amethystora's own work, under Apache-2.0, and is built into the same program and the same list of crates as
+the apps. Its passphrase generator uses the Electronic Frontier Foundation's large word list, under the Creative Commons
+Attribution 3.0 United States licence, built into its programs unchanged; the licence ships in
+usr/share/licenses/eff-wordlists, with where the list comes from.
+
+  - EFF large word list  https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases
+
+The Vault's security reports (apps/vault-core/assets/reports, copies of the files of kemlock-core's data/reports, which the Kemlock apps
+share) carry four data sets, each saying where it is from and under which licence, which the Security page repeats under the reports:
+the password strength estimator's lists and keyboard graphs, from Dropbox's zxcvbn 4.4.2 (MIT, Copyright (c) 2012-2016 Dan Wheeler and
+Dropbox, Inc.), whose guess estimation the Vault ports; the breaches, from Have I Been Pwned (CC BY 4.0, https://haveibeenpwned.com); the
+sites that offer two-step codes, from 2FA Directory by 2factorauth (MIT); and the sites that offer passkeys, from 2FA Directory by 2factorauth
+(CC BY 4.0, https://2fa.directory). Pwned Passwords is asked by k-anonymity, with its padding, at api.pwnedpasswords.com, only when the person
+turns it on and confirms it on this computer.
+
+  - zxcvbn  https://github.com/dropbox/zxcvbn
+  - Have I Been Pwned  https://haveibeenpwned.com
+
+The Vault's client of Kemlock Server (apps/vault-core/src/kemlock) is written from that server's documented byte formats,
+by the server's own author, and is held to its known-answer test vectors, which are public domain (CC0-1.0) and are copied
+unchanged, with their licence, into apps/vault-core/tests/kemlock-vectors (commit 05a71bbf of github.com/Arsslensoft/Kemlock-Server).
+
+  - Kemlock Server test vectors  https://github.com/Arsslensoft/Kemlock-Server/tree/main/test-vectors

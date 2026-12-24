@@ -1,0 +1,3 @@
+# A local Cargo build of apps/ is never part of what the layer is built from: build-apps.sh builds them
+apps/target
+.git

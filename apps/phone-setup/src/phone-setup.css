@@ -1,0 +1,68 @@
+/* Set up with your phone: one narrow column in the theme's colours (palette.rs) */
+
+:root {
+    --card: color-mix(in oklab, var(--surface) 40%, var(--bg));
+    --line: color-mix(in oklab, var(--fg) 10%, transparent);
+    --soft: color-mix(in oklab, var(--fg) 64%, var(--bg));
+    --tint: color-mix(in oklab, var(--accent) 16%, transparent);
+    --radius: 16px;
+}
+
+window.light {
+    --card: color-mix(in oklab, var(--bg) 20%, #ffffff);
+}
+
+window.amethystora {
+    font-family: Inter, "Adwaita Sans", Cantarell, sans-serif;
+    font-size: 14px;
+    line-height: 21px;
+}
+
+.page {
+    padding: 8px 28px 28px 28px;
+}
+
+.page h1 {
+    font-size: 22px;
+    font-weight: 700;
+}
+
+.lead, .note {
+    color: var(--soft);
+}
+
+.problem {
+    color: var(--red, #c0392b);
+}
+
+.preview {
+    border-radius: var(--radius);
+    background: #000;
+    min-height: 300px;
+}
+
+.code-box {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 6px;
+}
+
+.big {
+    font-size: 17px;
+    font-weight: 600;
+}
+
+button.primary, button.quiet {
+    border-radius: 12px;
+    padding: 8px 16px;
+    min-height: 0;
+}
+
+button.primary {
+    background: var(--accent);
+    color: var(--on-accent, #ffffff);
+}
+
+button.quiet {
+    background: var(--tint);
+}

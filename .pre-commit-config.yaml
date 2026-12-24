@@ -5,5 +5,9 @@ repos:
         - id: check-json
         - id: check-toml
         - id: check-yaml
+        # Notes' test fixtures must stay byte for byte: they are the files the Electron window wrote
         - id: end-of-file-fixer
+          # zxcvbn's strength data is Kemlock-core's file, byte for byte, with no final newline
+          exclude: ^(apps/notes/tests/fixtures/.*|apps/vault-core/assets/reports/strength_data\.json)$
         - id: trailing-whitespace
+          exclude: ^apps/notes/tests/fixtures/.*$

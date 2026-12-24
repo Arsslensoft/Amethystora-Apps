@@ -1,0 +1,39 @@
+# amethystora-agent-tools: the AI agent's own tools, an MCP server over stdio (`mcp`) and the same answers
+# as a command (`search`, `read`, `state`), and the build step that writes their index (`index --write`).
+# amethystora-agent-root, the helper that runs the agent's root commands when an administrator allows them,
+# is the second program of the crate. No GTK: the apps stage builds both on their own, and 13-apps.sh
+# installs them in /usr/libexec. plans/done/PLAN-agentic-os.md says why it exists.
+[package]
+name = "amethystora-agent-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "amethystora-agent-tools"
+path = "src/main.rs"
+
+[[bin]]
+name = "amethystora-agent-root"
+path = "src/bin/root.rs"
+
+[dependencies]
+amethystora-control-core.workspace = true
+# Little routines are sealed under the Vault's background key, which the service gives to nothing else but a program asking as the account
+amethystora-vault-client.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+libc.workspace = true
+# the secrets check reads every line a commit adds: the engines that look for words first, not the small default
+regex = { workspace = true, features = ["perf"] }
+# The embedding model's tokenizer takes accents off (NFD) and splits at punctuation, as BERT's does: the
+# same ICU4X the apps already build with
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2", default-features = false, features = ["compiled_data"] }
+amethystora-net-proxy = { workspace = true }
+# A site that a container only reads, or that a token goes to, is opened by the launch's proxy (opened.rs): Fedora's libssl, as the Vault has it
+openssl.workspace = true
+
+[dev-dependencies]
+base64.workspace = true

@@ -1,0 +1,336 @@
+{
+ "format": "kemlock-report-vectors",
+ "version": 1,
+ "phase": 1,
+ "check": "dismissals_local",
+ "now": 1764892800000,
+ "cases": [
+  {
+   "name": "dismissals local: a device-local entry dismisses a finding the synced entries do not",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {},
+      "localIgnore": {
+       "weak": {
+        "at": 1750000000000,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "weak:l1"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissals local: a stale synced entry with a later time does not hide a valid device-local one",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "Zq8!rT5#yB1&kD7*",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 2000,
+        "context": "l1,l2,l3"
+       }
+      },
+      "localIgnore": {
+       "reused": {
+        "at": 1000,
+        "context": "l1,l2"
+       }
+      }
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": "Zq8!rT5#yB1&kD7*",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "reused": {
+        "at": 1000,
+        "context": "l1,l2"
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "reused:l1,l2"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissals local: a device-local entry on one login of a reuse group is not enough",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "Zq8!rT5#yB1&kD7*",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {},
+      "localIgnore": {
+       "reused": {
+        "at": 1000,
+        "context": "l1,l2"
+       }
+      }
+     },
+     {
+      "id": "l2",
+      "name": "",
+      "username": "",
+      "password": "Zq8!rT5#yB1&kD7*",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": null,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {}
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "reused",
+      "severity": "high",
+      "itemIds": [
+       "l1",
+       "l2"
+      ],
+      "context": "",
+      "id": "reused:l1,l2",
+      "detail": {
+       "size": 2
+      }
+     }
+    ],
+    "counts": {
+     "reused": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissals local: a device-local entry from before the password change does not hold, and a synced one that does still dismisses",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 1700000000000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {
+       "weak": {
+        "at": 1750000000000,
+        "context": ""
+       }
+      },
+      "localIgnore": {
+       "weak": {
+        "at": 1600000000000,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [],
+    "counts": {},
+    "dismissed": [
+     "weak:l1"
+    ],
+    "score": null
+   }
+  },
+  {
+   "name": "dismissals local: a device-local entry from before the password change does not dismiss",
+   "input": {
+    "now": 1764892800000,
+    "settings": {
+     "oldPasswordDays": 365
+    },
+    "logins": [
+     {
+      "id": "l1",
+      "name": "",
+      "username": "",
+      "password": "password",
+      "hiddenPassword": false,
+      "uris": [],
+      "domains": [],
+      "passwordChangedAt": 1700000000000,
+      "addedAt": 1690000000000,
+      "imported": false,
+      "hasCode": false,
+      "linkedPasskeyIds": [],
+      "previousPasswords": [],
+      "pinned": false,
+      "healthIgnore": {},
+      "localIgnore": {
+       "weak": {
+        "at": 1600000000000,
+        "context": ""
+       }
+      }
+     }
+    ],
+    "passkeys": [],
+    "expiring": [],
+    "pwned": {},
+    "data": {
+     "breaches": [],
+     "twoFactor": {},
+     "passkeySites": {}
+    }
+   },
+   "expected": {
+    "findings": [
+     {
+      "kind": "weak",
+      "severity": "high",
+      "itemIds": [
+       "l1"
+      ],
+      "context": "",
+      "id": "weak:l1",
+      "detail": {
+       "score": 0,
+       "guessesLog10": 0.48
+      }
+     }
+    ],
+    "counts": {
+     "weak": 1
+    },
+    "dismissed": [],
+    "score": null
+   }
+  }
+ ]
+}

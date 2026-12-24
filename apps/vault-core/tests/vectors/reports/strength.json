@@ -1,0 +1,506 @@
+{
+ "format": "kemlock-strength-vectors",
+ "version": 1,
+ "reference": "zxcvbn 4.4.2 JavaScript with data/reports/strength_data.json; password cut to 100 code points; userInputs at most 20 entries of 100 code points",
+ "vectors": [
+  {
+   "password": "",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 0
+  },
+  {
+   "password": "password",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 0.48
+  },
+  {
+   "password": "Password1",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 2.58
+  },
+  {
+   "password": "P@ssw0rd!",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.05
+  },
+  {
+   "password": "123456",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 0.3
+  },
+  {
+   "password": "qwerty",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 0.7
+  },
+  {
+   "password": "qwertyuiop",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.36
+  },
+  {
+   "password": "zxcvbn",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.76
+  },
+  {
+   "password": "1q2w3e4r",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 2.29
+  },
+  {
+   "password": "letmein",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.23
+  },
+  {
+   "password": "iloveyou",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.68
+  },
+  {
+   "password": "dragon2019",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.18
+  },
+  {
+   "password": "monkey123",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.89
+  },
+  {
+   "password": "correcthorsebatterystaple",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 14.44
+  },
+  {
+   "password": "Tr0ub4dour&3",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 11.69
+  },
+  {
+   "password": "abcdefghijkl",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.69
+  },
+  {
+   "password": "aaaaaaaaaaaa",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 2.16
+  },
+  {
+   "password": "abcabcabcabc",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.72
+  },
+  {
+   "password": "13579",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.32
+  },
+  {
+   "password": "zyxwvu",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.69
+  },
+  {
+   "password": "01/02/1990",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.72
+  },
+  {
+   "password": "1990-12-25",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.72
+  },
+  {
+   "password": "19900101",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.12
+  },
+  {
+   "password": "2024",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.9
+  },
+  {
+   "password": "summer2024!",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 7.14
+  },
+  {
+   "password": "Summer2024!",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 7.44
+  },
+  {
+   "password": "asdfghjkl;",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.59
+  },
+  {
+   "password": "1qaz2wsx3edc",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 3
+  },
+  {
+   "password": "7896541230",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 5.13
+  },
+  {
+   "password": "jennifer",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 0.85
+  },
+  {
+   "password": "Smith1985",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.18
+  },
+  {
+   "password": "batman",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.63
+  },
+  {
+   "password": "l3tm31n",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.81
+  },
+  {
+   "password": "p4$$w0rd",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.23
+  },
+  {
+   "password": "drowssap",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 0.7
+  },
+  {
+   "password": "Aa1!",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4
+  },
+  {
+   "password": "Abcdefghij1!",
+   "userInputs": [],
+   "score": 3,
+   "guessesLog10": 8.01
+  },
+  {
+   "password": "hunter2",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.91
+  },
+  {
+   "password": "trustno1",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.57
+  },
+  {
+   "password": "ncc1701",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 2.16
+  },
+  {
+   "password": "xkcd936",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 7
+  },
+  {
+   "password": "kL9#mQ2$vR7!",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 12
+  },
+  {
+   "password": "8fJ#2kLq!zP0wX",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 14
+  },
+  {
+   "password": "G7$kq!2Lm#9vZp@4",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 16
+  },
+  {
+   "password": "purple-monkey-dishwasher",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 14.62
+  },
+  {
+   "password": "Horse Battery Staple Correct",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 21.27
+  },
+  {
+   "password": "thisisalongpassphrasewithwords",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 20.03
+  },
+  {
+   "password": "qazwsxedcrfv",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.22
+  },
+  {
+   "password": "larkspur2024",
+   "userInputs": [
+    "Larkspur Mail",
+    "alex@larkspur.example",
+    "alex",
+    "larkspur.example",
+    "larkspur"
+   ],
+   "score": 1,
+   "guessesLog10": 5.91
+  },
+  {
+   "password": "alex1990",
+   "userInputs": [
+    "alex@larkspur.example",
+    "alex"
+   ],
+   "score": 1,
+   "guessesLog10": 4.18
+  },
+  {
+   "password": "examplepass",
+   "userInputs": [
+    "example.com",
+    "example"
+   ],
+   "score": 1,
+   "guessesLog10": 4.21
+  },
+  {
+   "password": "MyOrbitCloud!",
+   "userInputs": [
+    "Orbit Cloud",
+    "orbit"
+   ],
+   "score": 4,
+   "guessesLog10": 10.18
+  },
+  {
+   "password": "orbit",
+   "userInputs": [
+    "orbit"
+   ],
+   "score": 0,
+   "guessesLog10": 0.3
+  },
+  {
+   "password": "bh5$Lp",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 6
+  },
+  {
+   "password": "ab",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 0.95
+  },
+  {
+   "password": "a",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.08
+  },
+  {
+   "password": "!!!!",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.69
+  },
+  {
+   "password": "ÄÖÜäöü123",
+   "userInputs": [],
+   "score": 3,
+   "guessesLog10": 8
+  },
+  {
+   "password": "密码password",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.3
+  },
+  {
+   "password": "pässwörd",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 8
+  },
+  {
+   "password": "😀😀😀password",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.61
+  },
+  {
+   "password": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.08
+  },
+  {
+   "password": "correcthorsecorrecthorsecorrecthorsecorrecthorsecorrecthorsecorrecthorsecorrecthorsecorrecthorsecorrecthorsecorrecthorse",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 11.31
+  },
+  {
+   "password": "ilovemydog",
+   "userInputs": [],
+   "score": 3,
+   "guessesLog10": 8.26
+  },
+  {
+   "password": "football!",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.05
+  },
+  {
+   "password": "Welcome1",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.19
+  },
+  {
+   "password": "Changeme123",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 5.15
+  },
+  {
+   "password": "admin",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 2.85
+  },
+  {
+   "password": "root",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.19
+  },
+  {
+   "password": "0000",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.69
+  },
+  {
+   "password": "112233",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.76
+  },
+  {
+   "password": "121212",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.45
+  },
+  {
+   "password": "abc123",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.15
+  },
+  {
+   "password": "qwer1234",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 2.15
+  },
+  {
+   "password": "zaq12wsx",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 2.68
+  },
+  {
+   "password": "3.14159265",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 6.68
+  },
+  {
+   "password": "@@@@@@@@",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.99
+  },
+  {
+   "password": "Kemlock2026!",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 11.75
+  },
+  {
+   "password": "kemlock",
+   "userInputs": [
+    "kemlock"
+   ],
+   "score": 0,
+   "guessesLog10": 0.3
+  },
+  {
+   "password": "n0t-a-w0rd-z9",
+   "userInputs": [],
+   "score": 4,
+   "guessesLog10": 12
+  }
+ ]
+}

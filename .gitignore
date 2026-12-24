@@ -9,3 +9,6 @@ plans
 cosign.key
 akmods-private.priv
 *.priv
+
+# What scripts/inputs.sh downloads for a build
+inputs/

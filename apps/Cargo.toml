@@ -1,0 +1,104 @@
+# The Amethystora apps, in Rust: the shared library (common), one crate per app, and the one binary the
+# image ships (launcher), which every app's path is a hard link to. plans/done/PLAN-rust-apps.md says why.
+[workspace]
+resolver = "3"
+members = ["common", "launcher", "update", "security", "control-core", "control", "backups", "logs", "manual", "notes", "sensor", "agent-tools", "clipboard-seal", "connect", "phone", "shelf", "trim", "vault-core", "vault-service", "vault-client", "vault-pkcs11", "vault", "vault-net", "help", "plugin-host", "net-proxy", "move", "glass", "pam-any", "qr", "phone-setup", "freeze-guard", "outbound", "net-guard", "dev-names", "dev-project"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.92"
+publish = false
+
+[workspace.dependencies]
+# GTK 4.16 and libadwaita 1.7 are what the oldest Fedora the image builds on has
+gtk = { package = "gtk4", version = "0.11", features = ["v4_16"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_7"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+# For the expressions the apps share with shell helpers, such as the repository amethystora-trust-image takes
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
+# The Manual and Notes render Markdown; Notes seals its notebooks (AES-256-GCM under a key from scrypt) and
+# reads and writes gzip
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+aes-gcm = "0.11"
+scrypt = { version = "0.12", default-features = false }
+sha2 = "0.11"
+getrandom = "0.4"
+base64 = "0.23"
+flate2 = "1"
+# The Vault (plans/done/PLAN-vault.md): key generation, X.509 and PKCS#12 from Fedora's libcrypto, and memory that wipes itself
+openssl = "0.10"
+zeroize = "1"
+# Kemlock's formats (vault-core's kemlock module, crypto.md): pure Rust, nothing from libcrypto. ML-KEM-1024 and ML-DSA-65
+# from their seeds, SHA-3, HKDF, the curves and OPAQUE-3DH (RFC 9807) over ristretto255
+ml-kem = { version = "0.3", features = ["zeroize"] }
+ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "rand_core", "zeroize"] }
+sha3 = { version = "0.12", default-features = false }
+hkdf = "0.13"
+x25519-dalek = "3"
+ed25519-dalek = "3"
+# opaque-ke 4 is on digest 0.10 and rand 0.8, so its SHA-512 is sha2 0.10, which vault-core names beside the workspace's 0.11
+opaque-ke = { version = "4", default-features = false, features = ["ristretto255"] }
+amethystora-ui = { path = "common" }
+amethystora-update = { path = "update" }
+amethystora-security = { path = "security" }
+amethystora-control-core = { path = "control-core" }
+amethystora-control = { path = "control" }
+amethystora-backups = { path = "backups" }
+amethystora-logs = { path = "logs" }
+amethystora-manual = { path = "manual" }
+amethystora-notes = { path = "notes" }
+amethystora-phone = { path = "phone" }
+amethystora-shelf = { path = "shelf" }
+amethystora-trim = { path = "trim" }
+amethystora-vault-core = { path = "vault-core" }
+amethystora-vault = { path = "vault" }
+amethystora-vault-client = { path = "vault-client" }
+amethystora-net-proxy = { path = "net-proxy" }
+amethystora-qr = { path = "qr" }
+amethystora-phone-setup = { path = "phone-setup" }
+amethystora-help = { path = "help" }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Notes' key derivation and sealing are slow enough unoptimised to make its tests crawl in a debug build
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.aes-gcm]
+opt-level = 3
+# The Kemlock formats (vault-core's kemlock tests): Argon2id at its default cost, ML-KEM-1024, ML-DSA-65 and the curves
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.ml-kem]
+opt-level = 3
+[profile.dev.package.ml-dsa]
+opt-level = 3
+[profile.dev.package.module-lattice]
+opt-level = 3
+[profile.dev.package.keccak]
+opt-level = 3
+[profile.dev.package.sha3]
+opt-level = 3
+[profile.dev.package.shake]
+opt-level = 3
+[profile.dev.package.curve25519-dalek]
+opt-level = 3

@@ -1,0 +1,208 @@
+# The golden questions: QUESTION<TAB>IDS, where IDS are the passages that answer it, any one of them in the first
+# three counting as found, apart by |. An id ending in #* is any passage of that page. Asked by cargo test of the
+# source tree's pages (golden.rs) and by 20-tests.sh of the image's own index, which also has the reference
+# generated from the image (ame/, helper/, unit/, setting/, control/). The target is recall@3 of at least 0.9.
+steam controller not detected	knowledge/by-design#dev-uinput-is-roots|manual/games#games~2|playbook/device-does-nothing#*
+update failed disk full	playbook/update-fails#*|playbook/disk-full#*|manual/common-problems#the-disk-is-filling-up
+phone won't pair	manual/wireless#phones|knowledge/by-design#phone-pairing-is-open-only-at-home|manual/phone#when-something-does-not-work|manual/wireless#pairing-an-android-phone
+app has no window	knowledge/by-design#flatpak-apps-get-no-x11-input-devices-or-flatpak-service|playbook/app-wont-start#*|manual/common-problems#an-app-cannot-see-a-folder-a-device-or-will-not-open-at-all
+time is wrong	playbook/clock#*|knowledge/by-design#time
+how do I roll back an update	manual/rolling-back|knowledge/architecture#deployments-and-rolling-back|manual/troubleshooting#an-update-broke-something
+no sound from the speakers	playbook/no-sound#*|knowledge/desktop#sound
+wifi keeps disconnecting	playbook/wifi-dns#*|knowledge/desktop#radios-and-the-network
+bluetooth headphones won't connect	playbook/bluetooth#*
+black screen on my nvidia laptop	playbook/nvidia#*|manual/hardware#graphics
+the computer is stuck while booting	playbook/boot-stalls#*|manual/common-problems#the-machine-waits-at-the-start-with-a-disk-dead
+account locked after wrong passwords	manual/common-problems#the-account-is-locked-after-wrong-passwords|knowledge/by-design#ten-wrong-passwords-lock-an-account-for-ten-minutes|playbook/login-refused#*
+the machine is very slow	playbook/slow-machine#*
+usb stick does nothing	playbook/device-does-nothing#*|knowledge/by-design#usb-devices-plugged-in-later-are-refused-only-with-usbguard-on|knowledge/by-design#block-webcam-block-bluetooth-block-automount-block-user-extensions
+my distrobox container is broken	playbook/containers#*|manual/containers|manual/containers#containers-by-hand
+the backup failed	playbook/backups#*|manual/backups
+gnome extension broke after an update	playbook/extensions-after-update#*|manual/common-problems#an-extension-misbehaves-or-the-desktop-looks-wrong
+why can't I use dnf install	manual/faq#why-can-i-not-use-dnf-install|manual/software#layering-the-last-resort
+run a windows exe file	manual/windows-programs|manual/windows-programs~2|manual/faq#can-i-run-windows-software
+install a deb package	manual/faq#how-do-i-install-a-deb-or-an-rpm|manual/containers#a-package-file
+how do I run an appimage	manual/faq#how-do-i-run-an-appimage
+change the theme	manual/themes#switching|manual/make-a-theme|manual/themes
+change the icon pack	manual/styles#icons*|skill/amethystora/themes*|control/icons|ame/desktop/icons
+make the text bigger	knowledge/desktop#appearance-and-text|control/text-size
+turn on night light	knowledge/desktop#night-light-and-the-screen|manual/focus#night-light-and-the-screens-colour
+save battery with a power profile	knowledge/desktop#power|manual/laptops
+change the keyboard layout	knowledge/desktop#keyboard-and-input|manual/common-problems#switching-keyboard-layouts
+floating windows like on windows	manual/tiling#classic-windows|manual/tiling#floating-windows
+open a port in the firewall for a dev server	knowledge/by-design#the-firewall-answers-only-what-a-desktop-needs
+dmesg says operation not permitted	knowledge/by-design#dmesg-ptrace-and-core-dumps-are-restricted
+the debugger cannot attach to a process	knowledge/by-design#dmesg-ptrace-and-core-dumps-are-restricted|playbook/wont-work-here#*
+virtualbox kernel module will not load	knowledge/by-design#kernel-lockdown-keeps-unsigned-modules-out
+sudo cannot find a tool I installed with homebrew	knowledge/by-design#the-sudo-path-is-fixed
+a script in /tmp fails with permission denied	knowledge/by-design#noexec-temp
+the hotel wifi login page does not load	knowledge/by-design#encrypted-dns-behind-a-networks-login-page-only-with-dns-on|playbook/wifi-dns#*|manual/network-security#encrypted-dns
+a website is suddenly blocked	knowledge/by-design#network-protection-blocks-a-connection-only-with-network-block|manual/network-security#network-protection
+where do my settings live	manual/faq#where-do-my-settings-live|knowledge/architecture#user-and-system-scope
+I cannot edit files in /usr	manual/faq#why-can-i-not-change-files-in-usr|knowledge/architecture#the-image-and-its-three-folders
+a kernel argument is not applied after the update	knowledge/architecture#kernel-arguments|knowledge/by-design#the-images-kernel-arguments
+layered packages make updates slow	knowledge/by-design#layered-packages-slow-every-update|manual/software#layering-the-last-resort
+switch to the beta stream	manual/streams#switching-streams-and-images|manual/streams
+install firmware updates	manual/updates#firmware|manual/updates#installing-firmware
+scan for viruses	manual/viruses#scanning-for-viruses
+what can a flatpak app access	manual/app-permissions|manual/software#what-flatpak-apps-may-not-do|knowledge/by-design#flatpak-apps-get-no-x11-input-devices-or-flatpak-service
+restore a file I deleted	manual/backups*|playbook/backups#*|skill/amethystora/updates#earlier-versions-of-the-users-files|manual/viruses#getting-files-back
+unlock the encrypted disk with the tpm	manual/disk-encryption#unlock-the-disk-with-the-tpm
+set up fingerprint login	manual/logins#fingerprint-login
+parental controls allowed hours	manual/logins#parental-controls|knowledge/by-design#parental-controls-hours-at-the-text-consoles-and-over-ssh
+a disk of my raid pool died	manual/disks#when-a-disk-fails|manual/common-problems#a-disk-of-a-pool-failed
+play windows games	manual/games#games|manual/faq#can-i-play-games|manual/faq#can-i-run-windows-software
+run android apps	manual/games#android-apps|manual/faq#can-i-run-android-apps
+make a widget for the top bar	manual/widgets*|skill/amethystora-plugins*
+show my build status live in the pill	manual/plugins*|skill/amethystora-plugins*
+make a script show its progress in the pill	manual/plugins*|skill/amethystora-plugins*
+why did my plugin pause itself	manual/plugins*|skill/amethystora-plugins*
+save my setup to a file	manual/setup#saving-it|manual/setup
+let the agent run commands as root	manual/agent-control#root-commands|knowledge/agent#root-commands
+turn the ai agent off for my kid's account	manual/agent-control#the-lock|knowledge/agent#the-lock|control/agent-lock|ame/agent/lock
+what did the agent change	manual/agent-control#history-and-undo|knowledge/agent#records|manual/agent-desktop#its-changes-in-the-live-pill
+enroll the secure boot key with mok	manual/getting-started#1-let-secure-boot-trust-the-image|manual/hardware#secure-boot
+the displaylink dock shows nothing	manual/common-problems#a-displaylink-dock-shows-nothing|manual/displays
+install command line tools	manual/software#command-line-tools-homebrew
+make a web app for a website	manual/web-apps#install-one|manual/web-apps
+keyboard shortcut to open a terminal	manual/keybindings#launching|manual/terminal#opening-one
+start over with a fresh installation	manual/starting-over#starting-over|manual/starting-over|control/powerwash
+reset my settings but keep my files	manual/starting-over#resetting-settings|manual/starting-over#what-a-reset-keeps|control/reset-settings|ame/system/reset-settings
+notes encryption passphrase	manual/notes-encryption#encryption
+kde connect does not find my phone	knowledge/by-design#phone-pairing-is-open-only-at-home|manual/wireless#phones
+the drawing tablet pen does nothing	manual/devices#drawing-tablets|knowledge/by-design#dev-uinput-is-roots
+my server is not reachable from another computer	knowledge/by-design#the-firewall-answers-only-what-a-desktop-needs|manual/security#on-from-the-start|manual/security#the-firewall
+rebase refused because the image is not signed	knowledge/by-design#only-signed-images-are-installed|manual/streams#signed-updates|manual/own-image
+where are the deployments and how do updates run	knowledge/architecture#how-updates-run|knowledge/architecture#deployments-and-rolling-back|manual/updates
+turn on do not disturb	knowledge/desktop#notifications-and-do-not-disturb|manual/notifications|manual/notifications#do-not-disturb
+what does ame security dns do	ame/security/dns|manual/network-security#encrypted-dns
+which service runs network protection	unit/amethystora-ips.service|manual/network-security#network-protection*|playbook/wifi-dns#network-protection
+change the network protection setting	setting/NETWORK|manual/network-security#network-protection*|knowledge/by-design#network-protection-blocks-a-connection-only-with-network-block|skill/amethystora/security#the-network
+change the window layout setting	control/layout|skill/amethystora/features#windows-and-workspaces|manual/tiling#classic-windows|knowledge/desktop#the-dock-and-windows
+what is amethystora-restore	helper/amethystora-restore|playbook/backups#*|manual/backups*|skill/amethystora/updates#earlier-versions-of-the-users-files
+xbox wireless adapter does not work	manual/devices#game-controllers|manual/devices#microsofts-wireless-adapter|playbook/device-does-nothing#*
+ask before apps connect	manual/outbound*|ame/security/ask-before-connect|setting/CONNECT_ASK
+broadcom wifi card has no driver	manual/wireless#broadcom-cards-without-a-driver|manual/wireless#wi-fi
+firewire audio interface not detected	manual/devices#sound-cards|knowledge/by-design#firewire-does-not-load|playbook/no-sound#*
+which nvidia image for a gtx 1060	manual/hardware#graphics|playbook/nvidia#*
+an encrypted folder that locks with the screen	manual/disk-encryption#a-private-folder-that-locks-with-the-screen|helper/amethystora-private-folder#*
+copy text from an image on the screen	manual/screenshots#copying-text-from-the-screen|knowledge/desktop#copying-text-out-of-a-picture-on-the-screen
+my work vpn will not connect	playbook/vpn-will-not-connect#*|manual/software#vpn
+l2tp ipsec vpn says ikev1 is not allowed	playbook/vpn-will-not-connect#*|manual/software#vpn
+deleted file gone from the trash	knowledge/by-design#the-trash-empties-itself-after-30-days|manual/files#the-trash|control/trash|ame/desktop/privacy
+change the gap between tiled windows	manual/tiling#tiling-settings|manual/tiling#tiling-settings~2|control/tiling-settings|ame/desktop/tiling-settings
+what does this computer send to fedora by itself	manual/what-leaves|manual/what-leaves~2|manual/what-leaves~3|manual/what-leaves#fedoras-count
+hotel wifi login page does not open	knowledge/by-design#no-login-page-on-a-hotel-or-train-network-or-no-firmware-offered-only-with-a-sending-switch-off|manual/what-leaves~2
+where do i keep my passwords safely	manual/vault#*|knowledge/vault#*|manual/faq#where-do-i-keep-my-passwords
+recovery key for my vault	manual/vault#the-recovery-key|knowledge/vault#questions-you-will-get*|manual/vault#how-it-opens
+can the ai agent read my passwords	knowledge/vault#the-agent-stays-out*|manual/ai-agent#privacy
+add an authenticator code from a qr code	manual/vault-items#adding-one|manual/vault-items#authenticator-codes*
+sign a pdf with my own certificate	manual/vault-certificates#signing-a-pdf|manual/vault-certificates*
+keep my ssh key in the vault and sign in with it	manual/vault-secrets#the-ssh-agent|manual/vault-secrets*
+sync my passwords with a kemlock server	manual/vault-sync*
+other computers say the signer of my pdf is unknown	manual/vault-certificates#trusting-a-certificate*|manual/vault-certificates#who-vouches*|knowledge/vault#questions-you-will-get*|manual/files#sign-a-pdf
+a program calling itself asks to use an item from the vault	knowledge/vault#questions-you-will-get*|manual/vault#what-it-is-and-what-it-protects-you-from*|manual/vault#every-use-is-approved
+keep my aws credentials file away from other programs	manual/vault-secrets#protected-files*|manual/vault-secrets*
+a vault that is not listed anywhere	manual/vault#several-vaults-and-hidden-ones*
+back up the vault and restore it with the recovery key	manual/vault-sync#backing-up-and-moving*|manual/vault#the-recovery-key
+make the computer mute and open an app when i join the office wifi	skill/amethystora/routines*|knowledge/agent#in-the-pill*|manual/routines*
+ask my agent a question without opening a terminal	manual/agent-desktop#asking-in-the-pill*|knowledge/agent#in-the-pill*
+why does the pill ask me allow or not now for a command	manual/agent-desktop#questions-in-the-pill*|knowledge/agent#in-the-pill*
+is intel management engine amt spying on me, can i block it	manual/security#the-chip-under-the-system|manual/security#the-chip-under-the-system~2|manual/security#the-chip-under-the-system~3
+apps for 3d printing	manual/kits*|knowledge/architecture#where-software-goes*
+install everything i need for electronics design in one go	manual/kits*|knowledge/architecture#where-software-goes*
+what do i install to produce music or stream	manual/kits*|knowledge/architecture#where-software-goes*
+will this game run on linux with its anti cheat	manual/games#will-it-run*|knowledge/architecture#where-software-goes*
+is the anti cheat of this game supported on linux	manual/games#will-it-run*|knowledge/architecture#where-software-goes*
+stop backups while gaming	manual/games#while-you-play*|knowledge/desktop#notifications-and-do-not-disturb*
+hold notifications and updates while a game is running	manual/games#while-you-play*|knowledge/desktop#notifications-and-do-not-disturb*
+my backup did not run last night, I was playing a game	playbook/backups#*|manual/games#while-you-play*
+copy my files from windows	manual/move-in*|knowledge/move-in*
+get my documents and pictures off the old windows disk onto this computer	manual/move-in*|knowledge/move-in*
+the windows disk is encrypted with bitlocker, how do I open it to copy my files	manual/move-in#a-bitlocker-disk|knowledge/move-in*
+my onedrive files did not come across from windows	manual/move-in#onedrive|knowledge/move-in*
+how do i start the computer from the stick without changing any of its disks for an investigation	manual/forensic-start#*
+how do i mount an ext4 xfs or btrfs disk read only without replaying the journal or log	manual/forensic-start#*
+is the read only live start a hardware write blocker	manual/forensic-start#what-it-is-not*|manual/forensic-start#*
+start a postgres for my project	manual/dev-services#*|knowledge/dev#a-database-or-a-mail-catcher-for-a-project|ame/dev/service
+i need a redis or a mail catcher on my computer	manual/dev-services#*|knowledge/dev#a-database-or-a-mail-catcher-for-a-project|ame/dev/service
+which program is using port 8080	manual/dev-services#which-program-holds-a-port|knowledge/dev#which-program-holds-this-port|ame/dev/ports
+cuda in podman does not work	manual/hardware#a-graphics-card-in-a-container|playbook/gpu-compute#*|ame/dev/gpu
+can i use rocm in a container with my amd card	manual/hardware#a-graphics-card-in-a-container|playbook/gpu-compute#*|knowledge/dev#does-the-graphics-card-work-in-a-container
+lock when my usb key is pulled	manual/pull-the-key#*|knowledge/by-design#pulling-a-device-locks-or-powers-off-the-computer-only-with-pull-the-key-on
+power off the computer when a usb device is unplugged	manual/pull-the-key#*|knowledge/by-design#pulling-a-device-locks-or-powers-off-the-computer-only-with-pull-the-key-on
+st-link permission denied	knowledge/by-design#a-debug-probe-a-serial-adapter-or-a-logic-analyser-is-roots-until-lab-devices-are-on|manual/devices#lab-devices|manual/devices#lab-devices~2|playbook/device-does-nothing#*
+cannot open /dev/ttyUSB0 permission denied serial adapter	knowledge/by-design#a-debug-probe-a-serial-adapter-or-a-logic-analyser-is-roots-until-lab-devices-are-on|manual/devices#lab-devices|playbook/device-does-nothing#*
+use two accounts of claude code at the same time	manual/agent-profiles*|knowledge/agent#several-accounts-of-one-agent
+keep the agent inside my project and away from my ssh keys	manual/agent-sandbox*|knowledge/agent#an-agent-held-to-its-project
+the agent says read-only file system	manual/agent-sandbox#when-the-agent-says-read-only-file-system|manual/agent-sandbox#what-it-can-write|knowledge/agent#an-agent-held-to-its-project
+run an ubuntu vm without libvirt	manual/dev-tools#another-system-in-one-line|knowledge/dev#another-system-in-a-virtual-machine-developer-image|ame/dev/vm
+remove the tools container it downloaded	manual/dev-tools#what-is-fetched-and-taking-it-away|knowledge/dev#programs-fetched-on-first-use|ame/dev/tools
+step backwards through a crash with a time travel debugger	manual/dev-tools#step-backwards-through-a-bug|knowledge/dev#step-backwards-through-a-bug-developer-image|ame/dev/record|ame/dev/replay
+test an image before rebasing	manual/own-image#test-an-image-before-rebasing|knowledge/dev#test-an-image-before-rebasing-developer-image|ame/system/try-image
+how do I open a suspicious pdf without it reaching the network	manual/security-tools#open-a-file-safely|ame/apps/open-safely
+does my computer have packages with known security holes	manual/security-tools#know-which-software-has-a-known-hole|ame/security/advisories|setting/advisories
+how do I wipe a usb drive before selling it	manual/evidence#erase-a-drive-for-good|ame/security/erase
+how do I check that my security alarms work	ame/security/drill|manual/alarm-drills#*
+which attacks do the alarms on this computer watch for	ame/security/coverage|manual/alarm-drills#what-is-covered
+my wifi disconnects right after connecting and says it may be under attack	knowledge/by-design#a-network-disconnects-right-after-joining*|manual/network-guard#when-something-is-certain
+how do i know if someone is in the middle of my wifi	manual/network-guard#*|setting/NET_TWIN
+my usb dock has no network after the screen was locked	knowledge/by-design#a-network-adapter-plugged-in-while-locked-is-not-used|manual/network-security#adapters-plugged-in-while-locked
+ssh says the key github offers is not one it publishes	knowledge/by-design#ssh-refuses-a-code-hosts-key*|manual/network-security#the-code-hosts-ssh-keys
+use the company network's time server	knowledge/by-design#a-networks-time-servers-and-names-without-a-dot|manual/network-security#a-networks-time-servers
+kali on amethystora	manual/security-lab*|knowledge/by-design#kali-linux-in-the-security-lab
+check the signature of a downloaded file	manual/security-downloads*
+flipper zero is not detected by qflipper	manual/devices*|manual/kits*
+use firefox with a web proxy for testing	manual/security-downloads*
+stop me committing an api key by mistake	manual/developer-tools#stop-a-secret-before-it-is-committed|knowledge/dev#the-developer-images-tools|ame/dev/secrets
+my build fails here but works on the other computer	manual/developer-tools#why-wont-it-work-here|playbook/wont-work-here#*|ame/dev/doctor
+save the database before i run a migration	manual/dev-services#saved-states|manual/developer-tools#saved-states-of-a-database|knowledge/dev#the-developer-images-tools|ame/dev/service
+use my work email for commits in the work folder	manual/developer-tools#the-right-name-on-every-commit|ame/dev/identity
+is this wifi network safe to use	manual/network-check#*|skill/amethystora/security#the-network|ame/security/network
+who can read my https traffic with their own certificate	manual/network-check#*|ame/security/trust|skill/amethystora/security#the-network
+open my website on my phone while i build it	manual/dev-projects#open-your-website-on-your-phone|knowledge/dev#projects-dev-containers-ci-names-and-the-phone|ame/dev/share
+run my github actions workflow on this computer	manual/dev-projects#run-its-ci-here|knowledge/dev#projects-dev-containers-ci-names-and-the-phone|ame/dev/ci
+https for my local dev server with a name	manual/dev-projects#a-name-instead-of-a-port|knowledge/dev#projects-dev-containers-ci-names-and-the-phone|ame/dev/name|ame/dev/names
+start the devcontainer of this repository	manual/dev-projects#its-dev-container|manual/developer#dev-containers|knowledge/dev#projects-dev-containers-ci-names-and-the-phone|ame/dev/container
+run a stranger's project without it reading my ssh keys	manual/untrusted-code#*|knowledge/dev#*
+try a pull request safely	manual/untrusted-code#*|knowledge/dev#*
+stop npm install from stealing my tokens	manual/untrusted-code#*|knowledge/dev#*
+see the https requests my program sends	manual/untrusted-code#*|knowledge/dev#*
+one app cannot connect since I changed something in security	playbook/cannot-connect#*|manual/outbound*|knowledge/by-design#an-apps-connection*
+nothing loads on the hotel wifi since I turned the tunnel on	playbook/cannot-connect#*|manual/network-security#the-tunnel-away-from-home*|ame/security/tunnel
+send everything through my vpn when I am away from home	manual/network-security#the-tunnel-away-from-home*|ame/security/tunnel
+my computer says the router at home was replaced	manual/network-security#the-router-at-home-pinned*|ame/security/pin-router|playbook/is-somebody-in-the-middle#*
+stop a network from routing around my vpn	manual/network-security#vpn-routes-first*|ame/security/vpn-routes|setting/NET_ROUTES
+warn me about a fake website that looks like my bank	manual/network-security#lookalike-sites*|ame/security/lookalike|setting/NET_LOOKALIKE
+i think someone is sniffing my connection, a man in the middle	playbook/is-somebody-in-the-middle#*|manual/network-guard#*
+i think my computer has been hacked, what do i do	playbook/broken-into#*
+is this script from the internet safe to run	playbook/is-it-safe#*|manual/untrusted-code#look-before-you-run*|ame/security/inspect-script
+take apart a downloaded file without running it	manual/untrusted-code#look-before-you-run*|ame/security/dissect|playbook/is-it-safe#*
+what would this repository run by itself on my computer	manual/untrusted-code#look-before-you-run*|ame/security/inspect|playbook/is-it-safe#*
+record which files and hosts a program touches	manual/untrusted-code#see-what-it-does*|ame/security/watch-run
+capture only the packets of one program	manual/untrusted-code#see-what-it-does*|ame/security/capture
+what happened on my computer while it was locked	manual/security-tools#while-you-were-away*|ame/security/while-away
+collect evidence before restarting because something odd is going on	manual/evidence#freeze-what-happened*|ame/security/freeze|playbook/broken-into#*
+solve a hacking challenge in a box with no network	manual/security-lab#challenge-boxes*|ame/lab/box|skill/amethystora/developer#the-security-lab*
+run a malware sample in a machine with no network card	manual/security-lab#a-machine-with-no-network*|ame/lab/vm
+a penetration test that may only reach the client addresses	manual/security-lab#engagement-rooms*|ame/lab/room
+the network the lab challenge boxes share	manual/security-lab*|ame/lab/network
+delete the security lab images to free space	manual/security-lab#removing-it*|ame/lab/remove
+check my project dependencies for known vulnerabilities	manual/developer#known-holes-in-a-project*|ame/dev/audit
+which command fixes the printer when something is wrong	manual/troubleshooting#*|ame/system/printer|knowledge/commands#*
+can the agent tell what is blocking my network	skill/amethystora-tools*|manual/ai-agent*|playbook/cannot-connect#*
+which dev services and machines do i have set up	skill/amethystora/developer*|manual/dev-services*|manual/dev-tools*|knowledge/dev#*
+run my agent in a container with its own home and choose which folders it sees	manual/agent-container*|manual/agent-sandbox*|knowledge/agent#an-agent-held-to-its-project
+give my agent a token from the vault for one project	manual/agent-sandbox#a-secret-from-the-vault|manual/vault-secrets*|knowledge/agent#an-agent-held-to-its-project|knowledge/vault#*
+should the agent in the container share my memory	manual/agent-container#your-account-and-its-memory|knowledge/agent#an-agent-held-to-its-project
+limit how much memory the agent container can use	manual/agent-container*|manual/agent-sandbox*|knowledge/agent#an-agent-held-to-its-project
+stop the agent from reaching my home network	manual/agent-container*|manual/agent-sandbox*|knowledge/agent#an-agent-held-to-its-project
+my agent will not start in its sandbox, it says the folder has a .git of its own	manual/agent-sandbox#when-a-launch-stops*|skill/amethystora/sandbox#when-something-is-refused*
+the sandbox refused to launch my agent	manual/agent-sandbox#when-a-launch-stops*|skill/amethystora/sandbox#when-something-is-refused*
+why did the agent's root session end	manual/agent-control#root-commands|knowledge/agent#root-commands|ame/agent/root
+does my SSH key still work over a forwarded agent when the screen is locked	manual/vault-secrets#the-ssh-agent*|manual/vault#ssh-access*|knowledge/vault#questions-you-will-get*
+can a plugin reach other computers on my network	manual/plugin-safety#what-a-plugin-may-ask-for*
+my computer freezes completely when it is busy, how do I unfreeze it	manual/common-problems#the-computer-freezes*|playbook/slow-machine#*
+an app stands still and a notification says it is paused	knowledge/by-design#an-app-is-paused-when-the-memory-runs-out|manual/common-problems#the-computer-freezes*|playbook/slow-machine#*|playbook/app-wont-start#*
+which SysRq keys restart a frozen computer	knowledge/by-design#only-some-sysrq-keys-work|manual/common-problems#when-not-even-the-rescue-key-answers|manual/common-problems#the-computer-freezes*
+pause or resume a program that takes all of the memory	ame/system/freeze-guard|control/freeze-guard|manual/common-problems#the-computer-freezes*|knowledge/by-design#an-app-is-paused-when-the-memory-runs-out|playbook/slow-machine#*

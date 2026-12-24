@@ -1,0 +1,41 @@
+name: Publish Apps
+
+# The apps built, tested, signed and published from main: whenever a file the layer is made from changes, and once a week,
+# so that Fedora's Rust and its updates to what the layer carries reach Amethystora. Amethystora's own pull request then
+# pins the new layer, and its tests decide whether it is taken.
+
+on:
+  schedule:
+    - cron: "0 13 * * 1" # Mondays, before Amethystora looks for new pins
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "build_files/**"
+      - "keys/**"
+      - "layers/**"
+      - "scripts/**"
+      - versions.yml
+      - .github/workflows/build-apps.yml
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time, and never cut short: a run that is pushing finishes. The tag people follow is then the last one's
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  publish:
+    name: Publish
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/build-apps.yml
+    permissions:
+      contents: read
+      packages: write
+    # The release environment's, by name: the job that has the environment gets its value, and this one, which cannot have
+    # it, only says that it is passed on
+    secrets:
+      SIGNING_SECRET: ${{ secrets.SIGNING_SECRET }}
+    with:
+      publish: true

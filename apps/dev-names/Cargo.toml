@@ -1,0 +1,18 @@
+# `ame dev share` and `ame dev names` (dev-security, D11 and D4), the developer image's two ways in to a site that is being built: a
+# forwarder that lets a phone on the same network reach one loopback port while the command runs, and the proxy that ends TLS for
+# https://NAME.localhost with a certificate whose key comes from the Vault and stays in memory. No GTK. The developer image alone
+# installs it (build-dx.sh).
+[package]
+name = "amethystora-dev-names"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+amethystora-vault-client.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+libc.workspace = true
+openssl.workspace = true
+zeroize.workspace = true

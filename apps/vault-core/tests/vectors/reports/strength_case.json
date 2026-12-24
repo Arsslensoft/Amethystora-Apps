@@ -1,0 +1,104 @@
+{
+ "format": "kemlock-strength-vectors",
+ "version": 1,
+ "purpose": "lower-casing where Dart and JavaScript can differ (contract section 5)",
+ "reference": "zxcvbn 4.4.2 JavaScript with data/reports/strength_data.json; password cut to 100 code points; userInputs at most 20 entries of 100 code points",
+ "vectors": [
+  {
+   "password": "İstanbul1",
+   "userInputs": [],
+   "score": 3,
+   "guessesLog10": 8.58
+  },
+  {
+   "password": "ISTANBUL",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 3.83
+  },
+  {
+   "password": "ΣΟΦΙΑΣ12",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 8
+  },
+  {
+   "password": "ΑΣ",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 2
+  },
+  {
+   "password": "Σ",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.08
+  },
+  {
+   "password": "ΟΔΥΣΣΕΥΣ",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 8
+  },
+  {
+   "password": "𐐀pass",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4.35
+  },
+  {
+   "password": "𐐀𐐁password",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 6
+  },
+  {
+   "password": "ǅungla1",
+   "userInputs": [],
+   "score": 2,
+   "guessesLog10": 7
+  },
+  {
+   "password": "ẞtraße",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 6
+  },
+  {
+   "password": "ﬀ123",
+   "userInputs": [],
+   "score": 1,
+   "guessesLog10": 4
+  },
+  {
+   "password": "PASSWORD",
+   "userInputs": [
+    "İSTANBUL"
+   ],
+   "score": 0,
+   "guessesLog10": 0.7
+  },
+  {
+   "password": "istanbul",
+   "userInputs": [
+    "İstanbul"
+   ],
+   "score": 1,
+   "guessesLog10": 3.53
+  },
+  {
+   "password": "sofias",
+   "userInputs": [
+    "ΣΟΦΙΑΣ"
+   ],
+   "score": 1,
+   "guessesLog10": 4.41
+  },
+  {
+   "password": "İİİİİİİİ",
+   "userInputs": [],
+   "score": 0,
+   "guessesLog10": 1.4
+  }
+ ]
+}

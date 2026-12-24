@@ -1,0 +1,24 @@
+# `ame dev open`, `ame dev container` and `ame dev ci` (dev-security, D3, D12 and D16), the developer image's: a project's record
+# opened in terminals and services, a devcontainer shown before it starts, and a repository's CI run behind a filter of the
+# container engine's API. No GTK. The developer image alone installs it (build-dx.sh).
+[package]
+name = "amethystora-dev-project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "amethystora-dev-project"
+path = "src/main.rs"
+
+[dependencies]
+amethystora-dev-names = { path = "../dev-names" }
+amethystora-vault-client.workspace = true
+base64.workspace = true
+libc.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+sha2.workspace = true
+toml = "1"
+zeroize.workspace = true

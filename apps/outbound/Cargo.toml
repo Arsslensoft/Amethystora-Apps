@@ -1,0 +1,14 @@
+# amethystora-outbound: the daemon behind "Ask before connect" (/usr/libexec/amethystora-outbound). No GTK, no network
+# library: it speaks to the kernel's packet queue and socket table over netlink itself, so that what runs as root holds as
+# little code as it can.
+[package]
+name = "amethystora-outbound"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
