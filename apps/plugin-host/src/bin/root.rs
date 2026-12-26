@@ -8,7 +8,7 @@
 
 use std::process::ExitCode;
 
-use amethystora_plugin_host::rootcmd::{APPROVAL_OFF_RULE, Ctx};
+use amethystora_plugin_host::rootcmd::{APPROVAL_OFF_RULE, ARRIVAL, Arriving, Ctx};
 use amethystora_plugin_host::store::Store;
 
 fn main() -> ExitCode {
@@ -23,8 +23,16 @@ fn main() -> ExitCode {
     let uid = std::env::var("PKEXEC_UID").ok().and_then(|u| u.parse::<u32>().ok());
     let approval_off = std::path::Path::new(APPROVAL_OFF_RULE).exists();
     let ctx = Ctx { store: Store::production(), uid, approval_off };
+    // Unbuffered, so that the wait is for what the caller still has to send
+    let input = match std::os::fd::AsFd::as_fd(&std::io::stdin()).try_clone_to_owned() {
+        Ok(fd) => Arriving::new(std::fs::File::from(fd), ARRIVAL),
+        Err(why) => {
+            eprintln!("amethystora-plugin-root: {why}");
+            return ExitCode::from(1);
+        }
+    };
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match ctx.run(&args, std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+    match ctx.run(&args, input, &mut std::io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("amethystora-plugin-root: {why}");

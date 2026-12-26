@@ -252,7 +252,7 @@ mod tests {
         if !script.exists() {
             return None;
         }
-        let mut child = Command::new("awk").arg("-f").arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
+        let mut child = Command::new("/usr/bin/awk").arg("-f").arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
         {
             let stdin = child.stdin.as_mut()?;
             for (key, value) in colors {

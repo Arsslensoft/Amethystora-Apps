@@ -306,7 +306,7 @@ pub struct Runner {
     pub env: Arc<Env>,
     last: Mutex<HashMap<String, Instant>>,
     proxies: Mutex<HashMap<String, Arc<Proxy>>>,
-    /// The broker of each plugin that may ask for anything, started the first time it runs
+    /// The broker of each plugin that may ask for anything, started the first time it runs, and its window's own under ID#panel
     brokers: Mutex<HashMap<String, Arc<Broker>>>,
     /// What the shell is asked to do for a plugin (open an address, copy a text), which only it can: (id, kind, text)
     requests: Mutex<Option<broker::Told>>,
@@ -354,11 +354,19 @@ impl Runner {
         self
     }
 
+    /// The folder a plugin's broker socket is in: its window has one of its own, since both may run at once and the socket is what
+    /// tells the host which of them asks
+    fn broker_dir(&self, id: &str, panel: bool) -> PathBuf {
+        self.env.runtime.join(if panel { "panel" } else { "broker" }).join(id)
+    }
+
     /// The folder holding this plugin's broker socket, and the broker, started the first time it runs
-    fn broker(&self, id: &str) -> Result<(PathBuf, Arc<Broker>), String> {
-        let dir = self.env.runtime.join("broker").join(id);
+    fn broker(&self, id: &str, panel: bool) -> Result<(PathBuf, Arc<Broker>), String> {
+        let run = if panel { Some(self.broker(id, false)?.1) } else { None };
+        let key = if panel { format!("{id}#panel") } else { id.to_string() };
+        let dir = self.broker_dir(id, panel);
         let mut brokers = self.brokers.lock().unwrap();
-        if let Some(b) = brokers.get(id) {
+        if let Some(b) = brokers.get(&key) {
             return Ok((dir, b.clone()));
         }
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -366,17 +374,22 @@ impl Runner {
         let socket = dir.join("broker.sock");
         let _ = std::fs::remove_file(&socket);
         let listener = std::os::unix::net::UnixListener::bind(&socket).map_err(|e| e.to_string())?;
-        let told = self.requests.lock().unwrap().clone().unwrap_or_else(|| Arc::new(|_, _, _| {}));
-        let broker = Broker::new(self.env.clone(), id, told);
+        let broker = match run {
+            Some(run) => run.for_window(),
+            None => {
+                let told = self.requests.lock().unwrap().clone().unwrap_or_else(|| Arc::new(|_, _, _| {}));
+                Broker::new(self.env.clone(), id, told)
+            }
+        };
         let serving = broker.clone();
         std::thread::spawn(move || serving.serve(listener));
-        brokers.insert(id.to_string(), broker.clone());
+        brokers.insert(key, broker.clone());
         Ok((dir, broker))
     }
 
     /// The news a run is started for (`events`), which its `plugin event` reads, forgotten as the run ends
     pub fn set_event(&self, id: &str, name: &str, value: &str) -> Result<(), String> {
-        *self.broker(id)?.1.event.lock().unwrap() = Some(serde_json::json!({"name": name, "value": value}));
+        *self.broker(id, false)?.1.event.lock().unwrap() = Some(serde_json::json!({"name": name, "value": value}));
         Ok(())
     }
 
@@ -387,7 +400,7 @@ impl Runner {
 
     /// The file a person gave the plugin in Files' menu, for its next run's `plugin pick` (spent by it, or forgotten as the run ends)
     pub fn hand(&self, id: &str, path: PathBuf) -> Result<(), String> {
-        *self.broker(id)?.1.handed.lock().unwrap() = Some(path);
+        *self.broker(id, false)?.1.handed.lock().unwrap() = Some(path);
         Ok(())
     }
 
@@ -458,7 +471,7 @@ impl Runner {
         let proxy_dir = if has_network && with_proxy { Some(self.proxy_dir(&loaded.id)?) } else if has_network { Some(env.runtime.join(&loaded.id)) } else { None };
         // Anything a plugin may ask the host for needs the socket, and a draft has it to be answered from samples
         let asks = loaded.draft || perms.iter().any(|p| p.starts_with("state=") || p.starts_with("control=") || p.starts_with("events=") || p.starts_with("change=") || p == "notify" || p == "open" || p == "clipboard-write" || p == "pick");
-        let broker_dir = if asks && with_proxy { Some(self.broker(&loaded.id)?.0) } else if asks { Some(env.runtime.join("broker").join(&loaded.id)) } else { None };
+        let broker_dir = if asks && with_proxy { Some(self.broker(&loaded.id, window)?.0) } else if asks { Some(self.broker_dir(&loaded.id, window)) } else { None };
         std::fs::create_dir_all(&env.runtime).map_err(|e| e.to_string())?;
         let passwd = env.runtime.join("passwd");
         let user = std::env::var("USER").ok().filter(|u| u.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or_else(|| "user".into());
@@ -509,7 +522,8 @@ impl Runner {
         if loaded.manifest.places.get("panel").and_then(|p| p["action"].as_str()) != Some(action) {
             return Err("that is not the plugin's panel".into());
         }
-        // No click: open, copy and control need one, and a window that stays open for hours is not one
+        // No click: open, copy and control need one, and a window that stays open for hours is not one. Its broker is its own, so that
+        // a click given to the ordinary run meanwhile is not the window's to spend
         self.run_with(id, Some(action), false, true).map(|_| ())
     }
 
@@ -757,6 +771,68 @@ fn oom_kills() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::classify;
+
+    /// A clicked run of a plugin goes on while its window is open: the click is that run's, and the window cannot open anything with it
+    #[test]
+    fn a_window_never_spends_the_click_of_the_ordinary_run() {
+        use super::{Env, Loaded, Runner};
+        use crate::manifest::Manifest;
+        use crate::store::{Grant, Grants, Store};
+        use std::sync::atomic::Ordering;
+        use std::sync::{Arc, Mutex};
+        let dir = std::env::temp_dir().join(format!("amethystora-panel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store { root: dir.clone(), shipped: dir.join("shipped") };
+        let id = "dev.example.t";
+        let perms: Vec<String> = ["window", "clipboard-write"].map(str::to_string).into();
+        let grant = Grant { digest: "d".into(), perms, ..Grant::default() };
+        let mut grants = Grants::default();
+        grants.plugins.insert(id.into(), grant.clone());
+        store.write_grants(1000, &grants).unwrap();
+        let env = Env {
+            store,
+            uid: 1000,
+            home: dir.clone(),
+            runtime: dir.join("run"),
+            state_root: dir.join("state"),
+            conf_path: dir.join("none.conf"),
+            seccomp: dir.join("s.bpf"),
+            drafts_root: dir.join("drafts"),
+            vault_socket: dir.join("vault.sock"),
+        };
+        let manifest = Manifest::parse(
+            r#"{"schema":1,"id":"dev.example.t","name":"T","version":"1.0.0","license":"MIT","command":["./run.sh"],
+                "needs":{"window":{"why":"Shows"},"clipboard-write":{"why":"Copies"}}}"#,
+        )
+        .unwrap();
+        let loaded = Loaded { draft: false, id: id.into(), folder: dir.clone(), manifest, grant };
+        let told = Arc::new(Mutex::new(0));
+        let count = told.clone();
+        let runner = Runner::new(Arc::new(env), Arc::new(|_, _| {})).with_requests(Arc::new(move |_, _, _| *count.lock().unwrap() += 1));
+        let _wayland = std::os::unix::net::UnixListener::bind(dir.join("wayland")).unwrap();
+        // SAFETY of the environment: no other test reads WAYLAND_DISPLAY
+        unsafe { std::env::set_var("WAYLAND_DISPLAY", dir.join("wayland")) };
+        // The folder each sandbox gets as /broker
+        let folder = |window: bool| {
+            let line = runner.command_line_for(&loaded, None, true, window).unwrap().0;
+            line[line.iter().position(|a| a == "/broker").unwrap() - 1].clone()
+        };
+        let ask = |folder: &str| {
+            use std::io::{BufRead, Write};
+            let mut stream = std::os::unix::net::UnixStream::connect(format!("{folder}/broker.sock")).unwrap();
+            stream.write_all(b"{\"op\":\"clipboard\",\"text\":\"x\"}\n").unwrap();
+            let mut line = String::new();
+            std::io::BufReader::new(stream).read_line(&mut line).unwrap();
+            line.contains("\"ok\":true")
+        };
+        let (run, window) = (folder(false), folder(true));
+        // As run_with does for a click on the plugin's element
+        runner.broker(id, false).unwrap().1.clicked.store(true, Ordering::Relaxed);
+        assert!(!ask(&window), "the window spent the run's click");
+        assert_eq!(*told.lock().unwrap(), 0);
+        assert!(ask(&run), "and the click is still the run's");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_failure_is_told_by_its_kind_for_the_rules_that_pause_a_plugin() {

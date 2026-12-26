@@ -876,8 +876,9 @@ pub fn resource_links(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut at = 0;
     while at + 34 <= bytes.len() {
-        if bytes[at] == b':' && bytes[at + 1] == b'/' && data::is_id(&text[at + 2..at + 34]) {
-            found.push(text[at + 2..at + 34].to_string());
+        // By `get`, which has nothing where the 34th byte is inside a character: any address in a text comes through here
+        if let Some(id) = text.get(at + 2..at + 34).filter(|id| bytes[at..].starts_with(b":/") && data::is_id(id)) {
+            found.push(id.to_string());
             at += 34;
         } else {
             at += 1;
@@ -953,7 +954,7 @@ pub async fn save_resource(this: &Shared, id: &str, file: PathBuf) -> Result<(),
     let id = id.to_string();
     gio::spawn_blocking(move || {
         let bytes = read_resource(&paths, key.as_ref(), &id).map_err(|_| String::from("Unsupported state or unable to authenticate data"))?;
-        std::fs::write(&file, bytes).map_err(|e| e.to_string())
+        crate::export::write_private(&file, &bytes).map_err(|e| e.to_string())
     })
     .await
     .unwrap_or_else(|_| Err(String::from("?")))
@@ -1128,5 +1129,17 @@ mod tests {
         assert_eq!(resource_links("a ![x](:/0123456789abcdef0123456789abcdef) b :/xyz [y](:/fedcba9876543210fedcba9876543210)"),
             vec!["0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"]);
         assert_eq!(utc_date(0.0), "1970-01-01");
+    }
+
+    #[test]
+    fn an_address_with_letters_of_any_language_is_no_attachment() {
+        for letter in ["\u{e9}", "\u{639}", "\u{4e2d}", "\u{1f600}"] {
+            // The letter at every place around the end of what would be the id
+            for before in 0..40 {
+                let text = format!("https://{}{letter}{letter} :/0123456789abcdef0123456789abcdef", "a".repeat(before));
+                assert_eq!(resource_links(&text), vec!["0123456789abcdef0123456789abcdef"], "{text}");
+            }
+        }
+        assert!(resource_links(&format!("https://{}\u{e9}", "a".repeat(30))).is_empty());
     }
 }

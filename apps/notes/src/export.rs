@@ -4,6 +4,8 @@
 //! English in every language.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -66,6 +68,16 @@ fn relative(from: &Path, to: &Path) -> String {
     parts.join("/")
 }
 
+/// A folder only the account opens: what is exported was encrypted until now
+fn private_folder(folder: impl AsRef<Path>) -> std::io::Result<()> {
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)
+}
+
+/// A file only the account reads, for the same reason
+pub fn write_private(file: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(file)?.write_all(bytes.as_ref())
+}
+
 /// Everything into a new folder in `into`, named for today; the attachments read with `read`
 pub fn export_markdown(store: &Store, into: &Path, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> std::io::Result<Exported> {
     let mut existing: HashSet<String> = HashSet::new();
@@ -104,7 +116,7 @@ pub fn export_markdown(store: &Store, into: &Path, read: &dyn Fn(&str) -> Option
     for note in store.values(Kind::Notes).filter(|note| !note.is("trashed")) {
         let notebook = note.opt("notebook").map(str::to_string);
         let folder = folder_of(store, notebook.as_deref(), 0, &root, &mut folders, &mut taken_in);
-        std::fs::create_dir_all(&folder)?;
+        private_folder(&folder)?;
         let link = relative(&folder, &resource_dir);
         let body = linked(&data::text(note.get("body")), store, &link, &mut used);
         let tags: Vec<String> =
@@ -126,16 +138,16 @@ pub fn export_markdown(store: &Store, into: &Path, read: &dyn Fn(&str) -> Option
         front.push(String::new());
         let taken = taken_in.entry(folder.clone()).or_default();
         let name = unique(taken, &file_name(&data::text(note.get("title")), "Untitled"), ".md");
-        std::fs::write(folder.join(name), format!("{}\n{body}\n", front.join("\n")))?;
+        write_private(folder.join(name), format!("{}\n{body}\n", front.join("\n")))?;
         notes += 1;
     }
     if !used.is_empty() {
-        std::fs::create_dir_all(&resource_dir)?;
+        private_folder(&resource_dir)?;
         for id in &used {
             let Some(resource) = store.resources.get(id) else { continue };
             if let Some(bytes) = read(id) {
                 let extension = crate::backend::extension_of(&data::text(resource.get("mime")), &data::text(resource.get("name")));
-                std::fs::write(resource_dir.join(format!("{id}.{extension}")), bytes)?;
+                write_private(resource_dir.join(format!("{id}.{extension}")), bytes)?;
             }
         }
     }
@@ -169,15 +181,15 @@ pub fn export_markdown(store: &Store, into: &Path, read: &dyn Fn(&str) -> Option
                 rows.extend(line(task, 0, &tasks, store));
             }
         }
-        std::fs::create_dir_all(root.join("Tasks"))?;
+        private_folder(root.join("Tasks"))?;
         let mut text = rows.join("\n");
         while text.contains("\n\n\n") {
             text = text.replace("\n\n\n", "\n\n");
         }
-        std::fs::write(root.join("Tasks").join(unique(&mut taken_tasks, &file_name(&title, "Untitled"), ".md")), format!("{text}\n"))?;
+        write_private(root.join("Tasks").join(unique(&mut taken_tasks, &file_name(&title, "Untitled"), ".md")), format!("{text}\n"))?;
         exported_tasks += own.len();
     }
-    std::fs::create_dir_all(&root)?;
+    private_folder(&root)?;
     Ok(Exported { path: root, notes, tasks: exported_tasks })
 }
 
@@ -188,8 +200,8 @@ fn linked(body: &str, store: &Store, link: &str, used: &mut Vec<String>) -> Stri
     let mut at = 0;
     let mut last = 0;
     while at + 34 <= bytes.len() {
-        if bytes[at] == b':' && bytes[at + 1] == b'/' && data::is_id(&body[at + 2..at + 34]) {
-            let id = &body[at + 2..at + 34];
+        // As backend::resource_links reads them, never cutting a character in two
+        if let Some(id) = body.get(at + 2..at + 34).filter(|id| bytes[at..].starts_with(b":/") && data::is_id(id)) {
             if let Some(resource) = store.resources.get(id) {
                 out.push_str(&body[last..at]);
                 if !used.iter().any(|u| u == id) {
@@ -242,6 +254,25 @@ fn line(task: &Value, depth: usize, tasks: &[&Value], store: &Store) -> Vec<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit 2026-12-26, V-3: the 32 bytes after `:/` ended inside a letter, which ended the program at each export
+    #[test]
+    fn an_address_with_letters_of_any_language_is_left_as_it_is() {
+        for body in [format!("https://{}\u{e9} end", "a".repeat(29)), format!("https://{}\u{4e2d}", "a".repeat(28)), "\u{e9}:/\u{e9}".repeat(20)] {
+            assert_eq!(linked(&body, &Store::default(), "x", &mut Vec::new()), body);
+        }
+    }
+
+    #[test]
+    fn what_is_exported_is_the_account_s_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("amethystora-notes-private-{}", std::process::id()));
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        private_folder(root.join("a/b")).unwrap();
+        write_private(root.join("a/b/note.md"), b"words").unwrap();
+        assert_eq!((mode(&root.join("a/b")), mode(&root.join("a/b/note.md"))), (0o700, 0o600));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn names_any_file_system_takes() {

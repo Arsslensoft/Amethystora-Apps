@@ -1445,9 +1445,10 @@ impl Notes {
         options.attachment_color = hex(&self.link_color());
         options.task = toggle;
         let weak = self.me.clone();
+        let pictures = crate::picture::Pictures::new();
         options.image = Some(Rc::new(move |href: &str, _alt: &str| {
             let this = weak.upgrade()?;
-            this.picture(href)
+            this.picture(href, &pictures)
         }));
         let rendered = markdown::render(body, &options);
         // Each block is laid out by its own text, Arabic or English whatever the window's language is,
@@ -1546,17 +1547,17 @@ impl Notes {
 
     /// An attachment's picture, or one written into the note: anything else, a file: address in a note
     /// somebody shared, would show any picture on this machine
-    fn picture(&self, href: &str) -> Option<gtk::Widget> {
+    fn picture(&self, href: &str, pictures: &crate::picture::Pictures) -> Option<gtk::Widget> {
         let texture = if let Some(id) = href.strip_prefix("res://").map(|rest| rest.trim_end_matches('/')) {
             let backend = self.backend.borrow();
             if !data::is_id(id) || !backend.store.as_ref().is_some_and(|s| s.resources.contains_key(id)) {
                 return None;
             }
             let bytes = backend.read_resource(id).ok()?;
-            gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()?
+            pictures.texture(bytes)?
         } else if let Some(rest) = href.strip_prefix("data:image/") {
             let (_, encoded) = rest.split_once(";base64,")?;
-            gdk::Texture::from_bytes(&glib::Bytes::from_owned(crate::vault::unbase64(encoded))).ok()?
+            pictures.texture(crate::vault::unbase64(encoded))?
         } else {
             return None;
         };
@@ -1924,10 +1925,11 @@ impl Notes {
     /// The pictures a note shows, decrypted, by the address its Markdown gives them
     fn note_pictures(&self, body: &str) -> HashMap<String, gdk::Texture> {
         let mut out = HashMap::new();
+        let pictures = crate::picture::Pictures::new();
         for id in backend::resource_links(body) {
             let backend = self.backend.borrow();
             if let Ok(bytes) = backend.read_resource(&id) {
-                if let Ok(texture) = gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)) {
+                if let Some(texture) = pictures.texture(bytes) {
                     out.insert(format!("res://{id}/"), texture);
                 }
             }

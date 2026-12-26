@@ -37,19 +37,38 @@ fn word(value: &Value) -> String {
     }
 }
 
-/// A name a person typed as an item: its id, its exact name, or the only one whose name holds it
+/// A name a person typed as an item (`pick`)
 fn find(kind: &str, typed: &str) -> Result<String, u8> {
     let listed = call(json!({"op": "list", "kind": kind}))?;
     let items = listed["items"].as_array().cloned().unwrap_or_default();
-    if let Some(item) = items.iter().find(|item| item["id"] == json!(typed) || item["name"] == json!(typed)) {
-        return Ok(word(&item["id"]));
+    match pick(&items, typed)[..] {
+        [one] => Ok(word(&one["id"])),
+        ref several => {
+            // Which they are, so that the person can say one by its id
+            for item in several {
+                eprintln!("{}  {}", word(&item["id"]), amethystora_vault_service::peer::clean(&word(&item["name"]), 256));
+            }
+            Err(1)
+        }
+    }
+}
+
+/// The item of this id and all of this exact name, else all whose name holds it. Any program of the account may add an item by a name
+/// that is taken while the vault is open, so more than one of a name is never settled here (audit 2026-12-26, P-3).
+fn pick<'a>(items: &'a [Value], typed: &str) -> Vec<&'a Value> {
+    let of_id = items.iter().find(|item| item["id"] == json!(typed));
+    // The ids the service makes (`random_hex(8)`) are nobody's name for an item, and typing one always says which. Any other id was
+    // chosen by a program, which may have chosen the name of an item that was there
+    let made_here = typed.len() == 16 && typed.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    if let Some(item) = of_id.filter(|_| made_here) {
+        return vec![item];
+    }
+    let named: Vec<&Value> = items.iter().filter(|item| item["name"] == json!(typed) || of_id.is_some_and(|one| one["id"] == item["id"])).collect();
+    if !named.is_empty() {
+        return named;
     }
     let lower = typed.to_lowercase();
-    let mut close = items.iter().filter(|item| item["name"].as_str().is_some_and(|name| name.to_lowercase().contains(&lower)));
-    match (close.next(), close.next()) {
-        (Some(one), None) => Ok(word(&one["id"])),
-        _ => Err(1),
-    }
+    items.iter().filter(|item| item["name"].as_str().is_some_and(|name| name.to_lowercase().contains(&lower))).collect()
 }
 
 pub(crate) fn input_of(path: Option<&str>) -> Result<Zeroizing<Vec<u8>>, u8> {
@@ -128,7 +147,7 @@ pub fn password(args: &Args) -> Result<(), u8> {
 
 /// A PDF's text through `pdftotext`, its path an argument of its own and its text on a pipe, kept to what looks like a code
 fn codes_in_pdf(path: &str) -> Result<codes::ParsedCodes, u8> {
-    let out = Command::new("pdftotext").arg(absolute(path)?).arg("-").stderr(Stdio::null()).output().map_err(|_| 6u8)?;
+    let out = Command::new("/usr/bin/pdftotext").arg(absolute(path)?).arg("-").stderr(Stdio::null()).output().map_err(|_| 6u8)?;
     if !out.status.success() {
         return Err(1);
     }
@@ -245,7 +264,7 @@ fn import_file(args: &Args, path: &str) -> Result<(), u8> {
 
 /// The QR on the terminal, the link on qrencode's standard input and never on its command line
 fn show_qr(link: &str) -> Result<(), u8> {
-    let mut child = Command::new("qrencode").args(["-t", "ANSIUTF8"]).stdin(Stdio::piped()).spawn().map_err(|_| 6u8)?;
+    let mut child = Command::new("/usr/bin/qrencode").args(["-t", "ANSIUTF8"]).stdin(Stdio::piped()).spawn().map_err(|_| 6u8)?;
     child.stdin.take().ok_or(6u8)?.write_all(link.as_bytes()).map_err(|_| 6u8)?;
     child.wait().map_err(|_| 6u8)?;
     Ok(())
@@ -532,12 +551,12 @@ pub fn pdf(args: &Args) -> Result<(), u8> {
     let scratch = Scratch::new()?;
     let database = format!("sql:{}", scratch.0.display());
     let module = args.option("module").map_or_else(|| MODULE.to_string(), str::to_string);
-    quiet(Command::new("certutil").args(["-N", "--empty-password", "-d", &database]))?;
-    quiet(Command::new("modutil").args(["-force", "-dbdir", &database, "-add", "amethystora-vault", "-libfile", &module]))?;
+    quiet(Command::new("/usr/bin/certutil").args(["-N", "--empty-password", "-d", &database]))?;
+    quiet(Command::new("/usr/bin/modutil").args(["-force", "-dbdir", &database, "-add", "amethystora-vault", "-libfile", &module]))?;
     let input = absolute(input)?;
     let output = signed_path(&input);
     let nick = format!("pkcs11:token=Amethystora%20Vault;object={id};type=cert");
-    let done = Command::new("pdfsig")
+    let done = Command::new("/usr/bin/pdfsig")
         .args(["-nssdir", &database, "-add-signature", "-nick", &nick, "-new-signature-field-name", "AmethystoraVault"])
         .arg(&input)
         .arg(&output)
@@ -558,7 +577,7 @@ pub fn pdf(args: &Args) -> Result<(), u8> {
 
 /// Whether the last signature of a PDF holds, as pdfsig reads it (its certificate not judged: the account may not trust the root yet)
 fn signature_holds(database: &str, pdf: &Path) -> bool {
-    let Ok(read) = Command::new("pdfsig").args(["-nssdir", database, "-nocert", "-no-ocsp"]).arg(pdf).stdin(Stdio::null()).stderr(Stdio::null()).output()
+    let Ok(read) = Command::new("/usr/bin/pdfsig").args(["-nssdir", database, "-nocert", "-no-ocsp"]).arg(pdf).stdin(Stdio::null()).stderr(Stdio::null()).output()
     else {
         return false;
     };
@@ -577,9 +596,9 @@ fn last_signature_holds(report: &str) -> bool {
 /// this run only, not for good.
 fn certutil_in(papers: Option<&[&Path]>) -> Command {
     match papers {
-        None => Command::new("certutil"),
+        None => Command::new("/usr/bin/certutil"),
         Some(folders) => {
-            let mut command = Command::new("flatpak");
+            let mut command = Command::new("/usr/bin/flatpak");
             command.args(["run", "--command=certutil"]);
             for folder in folders {
                 command.arg(format!("--filesystem={}", folder.display()));
@@ -601,7 +620,7 @@ fn nss_database() -> Result<(PathBuf, String), u8> {
     let database = format!("sql:{}", folder.display());
     if !folder.join("cert9.db").exists() {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(|_| 6u8)?;
-        quiet(Command::new("certutil").args(["-N", "--empty-password", "-d", &database]))?;
+        quiet(Command::new("/usr/bin/certutil").args(["-N", "--empty-password", "-d", &database]))?;
     }
     Ok((folder, database))
 }
@@ -614,7 +633,7 @@ fn trust_certificate(mut certutil: impl FnMut() -> Command, database: &str, nick
 
 /// The nicknames in the database that start with this
 fn nicknames(database: &str, start: &str) -> Vec<String> {
-    let listed = Command::new("certutil").args(["-L", "-d", database]).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
+    let listed = Command::new("/usr/bin/certutil").args(["-L", "-d", database]).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
     listed.lines().filter(|line| line.starts_with(start)).filter_map(|line| line.trim_end().rsplit_once("  ").map(|(name, _)| name.trim_end().to_string())).collect()
 }
 
@@ -631,13 +650,13 @@ fn trust_root_for_signatures() -> Result<(), u8> {
     let answer = call(json!({"op": "ca-cert", "which": "root"}))?;
     let nickname = format!("Amethystora OS Root CA ({})", word(&answer["sha256"]).chars().take(8).collect::<String>());
     let (folder, database) = nss_database()?;
-    if quiet(Command::new("certutil").args(["-L", "-d", &database, "-n", &nickname])).is_ok() {
+    if quiet(Command::new("/usr/bin/certutil").args(["-L", "-d", &database, "-n", &nickname])).is_ok() {
         return Ok(());
     }
     let scratch = Scratch::new()?;
     let pem = certificate_file(&scratch, &word(&answer["pem"]))?;
-    trust_certificate(|| Command::new("certutil"), &database, &nickname, &pem, ",C,")?;
-    if Command::new("flatpak").args(["info", "org.gnome.Papers"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success()) {
+    trust_certificate(|| Command::new("/usr/bin/certutil"), &database, &nickname, &pem, ",C,")?;
+    if Command::new("/usr/bin/flatpak").args(["info", "org.gnome.Papers"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success()) {
         let folders = [folder.as_path(), scratch.0.as_path()];
         let _ = trust_certificate(|| certutil_in(Some(&folders)), &database, &nickname, &pem, ",C,");
     }
@@ -659,14 +678,14 @@ pub fn tls(args: &Args) -> Result<(), u8> {
             let scratch = Scratch::new()?;
             let pem = certificate_file(&scratch, &word(&answer["pem"]))?;
             for old in nicknames(&database, start) {
-                let _ = quiet(Command::new("certutil").args(["-D", "-d", &database, "-n", &old]));
+                let _ = quiet(Command::new("/usr/bin/certutil").args(["-D", "-d", &database, "-n", &old]));
             }
             let nickname = format!("{start} ({})", word(&answer["sha256"]).chars().take(8).collect::<String>());
-            trust_certificate(|| Command::new("certutil"), &database, &nickname, &pem, "C,,")
+            trust_certificate(|| Command::new("/usr/bin/certutil"), &database, &nickname, &pem, "C,,")
         }
         Some("off") => {
             for old in nicknames(&database, start) {
-                let _ = quiet(Command::new("certutil").args(["-D", "-d", &database, "-n", &old]));
+                let _ = quiet(Command::new("/usr/bin/certutil").args(["-D", "-d", &database, "-n", &old]));
             }
             Ok(())
         }
@@ -676,7 +695,24 @@ pub fn tls(args: &Args) -> Result<(), u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::last_signature_holds;
+    use super::{last_signature_holds, pick};
+    use serde_json::json;
+
+    #[test]
+    fn two_of_one_name_are_told_apart_by_id_only() {
+        let items = [json!({"id": "01", "name": "server"}), json!({"id": "02", "name": "server"}), json!({"id": "03", "name": "Laptop"}), json!({"id": "04", "name": "02"})];
+        let ids = |typed: &str| pick(&items, typed).iter().map(|item| item["id"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(ids("server"), ["01", "02"]);
+        // A program chose the name of another item as the id of its own: neither is taken for the other
+        assert_eq!(ids("02"), ["02", "04"]);
+        assert_eq!(ids("03"), ["03"]);
+        // An id the service made is an id, whatever another item is called
+        let made = [json!({"id": "00112233445566aa", "name": "mail"}), json!({"id": "05", "name": "00112233445566aa"})];
+        assert_eq!(pick(&made, "00112233445566aa"), [&made[0]]);
+        assert_eq!(ids("lap"), ["03"]);
+        assert_eq!(ids("SERV"), ["01", "02"]);
+        assert!(ids("nothing").is_empty());
+    }
 
     #[test]
     fn only_a_last_signature_that_holds_counts() {

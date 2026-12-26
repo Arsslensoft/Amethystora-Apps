@@ -149,16 +149,18 @@ pub fn identify(facts: &Facts, desktops: &Desktops) -> Who {
     let program = clean::text(&facts.program, 200);
     let file = clean::text(base(&facts.program), 60);
     let other = |note| Who { kind: Kind::Program, key: format!("program:{program}"), name: file.clone(), program: program.clone(), note };
-    if facts.program.is_empty() {
-        return gone();
-    }
-    // A command in a terminal is recorded and never asked about, whatever it is
-    if facts.terminal || terminal_unit(&facts.unit) {
-        return other(Note::Started);
-    }
+    // The sandbox first, wherever it was started from: an app in one can give itself a terminal, and what a person said of the app
+    // holds there too
     if let Some(id) = facts.flatpak.as_deref().filter(|id| desktop::is_id(id) && id.contains('.')) {
         let name = desktops.lookup(id).map(|e| e.name).unwrap_or_else(|| id.to_string());
         return Who { kind: Kind::Flatpak, key: format!("flatpak:{id}"), name, program: id.to_string(), note: Note::Sandbox };
+    }
+    if facts.program.is_empty() {
+        return gone();
+    }
+    // Any other command in a terminal is recorded and never asked about, whatever it is
+    if facts.terminal || terminal_unit(&facts.unit) {
+        return other(Note::Started);
     }
     let Some((launcher, id)) = unit_app(&facts.unit) else { return other(Note::Started) };
     let entry = desktops.lookup(&id);
@@ -183,6 +185,8 @@ pub fn identify(facts: &Facts, desktops: &Desktops) -> Who {
 
 // --- What /proc says ----------------------------------------------------------------------------------------------
 
+/// Most processes of a control group whose facts are read to name a socket nobody holds
+const MOST_INSIDE: usize = 64;
 /// Most processes looked through for one socket
 const MOST_PROCESSES: usize = 4000;
 
@@ -307,6 +311,8 @@ struct Batch {
     walked: HashSet<u32>,
     groups: HashSet<(u32, u64)>,
     swept: HashSet<u32>,
+    /// By account and control group: the processes in it
+    inside: HashMap<(u32, u64), Vec<Facts>>,
     /// By account, and whether it was all of its processes
     spent: HashMap<(u32, bool), Duration>,
     /// By process number and start time
@@ -383,6 +389,49 @@ impl Machine {
             self.look(uid, all, true);
         }
         self.known(inode)
+    }
+
+    /// Whose socket it is: its holder, or the app whose control group it was made in when that says more. A Flatpak app cannot leave
+    /// the group its sandbox was started in, but it can have a socket of its own in nobody's hands for a moment (sent to itself
+    /// and not taken yet), or in the hands of a program outside that passes messages on, and take it back afterwards
+    pub fn owner(&mut self, inode: u64, uid: u32, cgroup: Option<u64>) -> Option<Facts> {
+        let held = self.holder(inode, uid, cgroup);
+        if held.as_ref().is_some_and(|facts| facts.flatpak.is_some()) {
+            return held;
+        }
+        let Some(folder) = cgroup.and_then(|id| self.folder(uid, id)) else { return held };
+        let unit = folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let named = unit_app(&unit).filter(|(launcher, _)| launcher == "flatpak").map(|(_, id)| id);
+        // The common case, a program that is no Flatpak's: nothing more to read
+        if held.is_some() && named.is_none() {
+            return held;
+        }
+        let inside = self.inside(uid, cgroup, &folder);
+        let sandboxed = inside.iter().find(|facts| facts.flatpak.is_some() && (named.is_none() || facts.flatpak == named)).cloned();
+        match held {
+            // A scope's name is anybody's to choose: against a holder that is there, the sandbox has to be there and say the same
+            Some(held) => sandboxed.or(Some(held)),
+            None => sandboxed.or_else(|| named.map(|id| Facts { unit, flatpak: Some(id), ..Facts::default() })).or_else(|| inside.into_iter().next()),
+        }
+    }
+
+    /// The facts of the processes in a control group, read once for the packets of a batch
+    fn inside(&mut self, uid: u32, cgroup: Option<u64>, folder: &std::path::Path) -> Vec<Facts> {
+        let key = (uid, cgroup.unwrap_or_default());
+        if let Some(inside) = self.batch.inside.get(&key) {
+            return inside.clone();
+        }
+        let words = std::fs::read_to_string(folder.join("cgroup.procs")).unwrap_or_default();
+        let inside: Vec<Facts> = words
+            .lines()
+            .take(MOST_INSIDE)
+            .filter_map(|pid| {
+                let folder = File::open(self.proc.join(pid)).ok()?;
+                facts(folder.as_raw_fd(), stat(folder.as_raw_fd())?.1)
+            })
+            .collect();
+        self.batch.inside.insert(key, inside.clone());
+        inside
     }
 
     /// The facts of the process the socket was seen at, if it holds it still
@@ -545,7 +594,6 @@ mod tests {
         let unit = "app-gnome-org.mozilla.firefox-9.scope";
         for facts in [
             Facts { terminal: true, ..process("/usr/lib64/firefox/firefox", unit) },
-            Facts { terminal: true, flatpak: Some("org.example.Chat".into()), ..process("/app/bin/chat", unit) },
             process("/usr/bin/curl", "kitty-10088-0.scope"),
             process("/usr/bin/curl", "vte-spawn-abc.scope"),
             process("/usr/bin/curl", "app-gnome-org.gnome.Ptyxis-4.scope"),
@@ -562,8 +610,13 @@ mod tests {
     fn a_flatpak_is_named_by_its_sandbox_not_by_its_scope() {
         let (desktops, folder) = desktops();
         let facts = Facts { flatpak: Some("org.example.Chat".into()), ..process("/app/bin/x", "app-gnome-org.mozilla.firefox-9.scope") };
-        let who = identify(&facts, &desktops);
-        assert_eq!((who.kind, who.key.as_str(), who.name.as_str(), who.note), (Kind::Flatpak, "flatpak:org.example.Chat", "Chat", Note::Sandbox));
+        // With a terminal too, which an app in a sandbox can give itself, and in a terminal's own scope
+        let shell = Facts { terminal: true, ..facts.clone() };
+        let spawned = Facts { terminal: true, unit: "vte-spawn-abc.scope".into(), ..facts.clone() };
+        for facts in [facts, shell, spawned] {
+            let who = identify(&facts, &desktops);
+            assert_eq!((who.kind, who.key.as_str(), who.name.as_str(), who.note), (Kind::Flatpak, "flatpak:org.example.Chat", "Chat", Note::Sandbox));
+        }
         assert_eq!(flatpak_name("[Instance]\nname=no\n[Application]\nname=org.x.Y\n").as_deref(), Some("org.x.Y"));
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -647,6 +700,52 @@ mod tests {
         machine.batch();
         assert_eq!(machine.holder(5, uid, None), None);
         std::fs::remove_dir_all(proc).unwrap();
+    }
+
+    /// Audit 2026-12-26, R-1: a blocked app that has its socket in no process, or with a program outside, while it is looked up
+    #[test]
+    fn a_flatpaks_socket_is_its_own_whoever_holds_it() {
+        let root = std::env::temp_dir().join(format!("outbound-owner-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // SAFETY: no arguments
+        let uid = unsafe { libc::getuid() };
+        let (proc, apps) = (root.join("proc"), root.join(format!("cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice")));
+        let group = |name: &str, pids: &str| {
+            std::fs::create_dir_all(apps.join(name)).unwrap();
+            std::fs::write(apps.join(name).join("cgroup.procs"), pids).unwrap();
+            Some(std::fs::metadata(apps.join(name)).unwrap().ino())
+        };
+        let sandboxed = |pid: u32| {
+            fake(&proc, pid, "/app/bin/chat", 1);
+            std::fs::create_dir_all(proc.join(format!("{pid}/root"))).unwrap();
+            std::fs::write(proc.join(format!("{pid}/root/.flatpak-info")), "[Application]\nname=org.example.Chat\n").unwrap();
+        };
+        // bubblewrap's own process is in the scope and outside the sandbox
+        fake(&proc, 9, "/usr/bin/bwrap", 2);
+        sandboxed(10);
+        fake(&proc, 20, "/usr/bin/dbus-broker", 5);
+        fake(&proc, 21, "/usr/bin/curl", 6);
+        let chat = group("app-flatpak-org.example.Chat-9.scope", "9\n10\n");
+        let empty = group("app-flatpak-org.example.Gone-7.scope", "");
+        let posed = group("app-flatpak-org.example.Chat-8.scope", "21\n");
+        let terminal = group("vte-spawn-abc.scope", "21\n10\n");
+        let firefox = group("app-gnome-org.mozilla.firefox-3.scope", "22\n");
+        fake(&proc, 22, "/usr/lib64/firefox/firefox", 7);
+        let mut machine = Machine::at(proc.clone(), root.join("cgroup"));
+        let mut owner = |inode: u64, cgroup: Option<u64>| {
+            machine.batch();
+            machine.owner(inode, uid, cgroup).map(|facts| facts.flatpak.unwrap_or(facts.program))
+        };
+        assert_eq!(owner(99, chat).as_deref(), Some("org.example.Chat"), "in nobody's hands");
+        assert_eq!(owner(99, empty).as_deref(), Some("org.example.Gone"), "by the scope's name, when nothing is left in it");
+        assert_eq!(owner(5, chat).as_deref(), Some("org.example.Chat"), "in the bus's hands");
+        assert_eq!(owner(99, firefox).as_deref(), Some("/usr/lib64/firefox/firefox"), "any other app's by its group too");
+        // A program outside is what it is: a scope of the app's name is not the app, and a Flatpak beside it in a terminal is not it
+        assert_eq!(owner(6, posed).as_deref(), Some("/usr/bin/curl"));
+        assert_eq!(owner(6, terminal).as_deref(), Some("/usr/bin/curl"));
+        assert_eq!(owner(6, None).as_deref(), Some("/usr/bin/curl"));
+        assert_eq!(owner(99, None), None);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

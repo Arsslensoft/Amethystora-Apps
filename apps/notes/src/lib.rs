@@ -25,6 +25,7 @@ mod glyphs;
 mod icons;
 mod layout;
 mod page;
+mod picture;
 mod print;
 mod session;
 

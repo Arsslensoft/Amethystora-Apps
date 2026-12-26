@@ -39,7 +39,7 @@ impl Modules {
 
     /// Blocks for the moment `qrencode` takes: call it off the window's thread
     pub fn encode(text: &str) -> Option<Modules> {
-        let mut child = Command::new("qrencode").args(["-t", "ASCII", "-m", "2", "-l", "M"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+        let mut child = Command::new("/usr/bin/qrencode").args(["-t", "ASCII", "-m", "2", "-l", "M"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
         child.stdin.take()?.write_all(text.as_bytes()).ok()?;
         let out = child.wait_with_output().ok()?;
         out.status.success().then(|| Modules::from_ascii(&String::from_utf8_lossy(&out.stdout))).flatten()

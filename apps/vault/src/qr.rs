@@ -75,7 +75,7 @@ impl Modules {
 
 /// Blocks: `text` as a QR code
 fn encode_now(text: &[u8]) -> Option<Modules> {
-    let mut child = Command::new("qrencode").args(["-t", "ASCII", "-m", "0", "-l", "M", "-o", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new("/usr/bin/qrencode").args(["-t", "ASCII", "-m", "0", "-l", "M", "-o", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     child.stdin.take()?.write_all(text).ok()?;
     let mut drawing = Zeroizing::new(String::new());
     child.stdout.take()?.read_to_string(&mut drawing).ok()?;

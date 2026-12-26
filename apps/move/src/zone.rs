@@ -27,7 +27,7 @@ impl Home for Firewalld {
 }
 
 fn interface_to(peer: IpAddr) -> Option<String> {
-    let out = Command::new("ip").args(["-o", "route", "get", &peer.to_string()]).output().ok()?;
+    let out = Command::new("/usr/bin/ip").args(["-o", "route", "get", &peer.to_string()]).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -46,7 +46,7 @@ pub fn interface_of(line: &str) -> Option<String> {
 }
 
 fn zone_of(interface: &str) -> Option<String> {
-    let out = Command::new("firewall-cmd").arg(format!("--get-zone-of-interface={interface}")).output().ok()?;
+    let out = Command::new("/usr/bin/firewall-cmd").arg(format!("--get-zone-of-interface={interface}")).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 

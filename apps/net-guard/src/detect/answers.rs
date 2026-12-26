@@ -170,6 +170,7 @@ impl Answers {
             ),
             allow: Some(format!("{} rebinding", link.uuid)),
             subject: Some(name),
+            about: "",
             uuid: Some(link.uuid.clone()),
         });
     }
@@ -244,6 +245,7 @@ impl Detector for Answers {
                     ),
                     allow: Some(link.uuid.clone()),
                     subject: None,
+                    about: "",
                     uuid: Some(link.uuid.clone()),
                 });
             }

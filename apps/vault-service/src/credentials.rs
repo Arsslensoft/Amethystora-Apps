@@ -41,7 +41,7 @@ pub fn read_input() -> Option<Zeroizing<String>> {
 /// The sentence for a tool's terminal, in the person's language where `po/` has it. `vault.just` has this message too.
 pub fn say_closed() {
     let message = "The vault is closed. Open it with: ame vault open";
-    let translated = Command::new("gettext").args(["-d", "amethystora", "-s", message]).output().ok().filter(|done| done.status.success());
+    let translated = Command::new("/usr/bin/gettext").args(["-d", "amethystora", "-s", message]).output().ok().filter(|done| done.status.success());
     eprintln!("{}", translated.map_or_else(|| message.to_string(), |done| String::from_utf8_lossy(&done.stdout).trim_end().to_string()));
 }
 
@@ -104,6 +104,8 @@ pub fn logins_for(protocol: &str, host: &str, username: Option<&str>) -> Result<
 /// a URL's (`credential.https://host.helper`) and a repository's. Run from where git called us, so that the repository's is read. `None` if git
 /// cannot say, which counts as there being one.
 pub fn other_helpers(folder: Option<&std::path::Path>) -> Option<Vec<String>> {
+    // By name: git puts its own programs first on the PATH of a helper, and this has to be the git that called, whose settings these are.
+    // It is given no secret
     let mut command = Command::new("git");
     command.args(["config", "--get-regexp", "^credential(\\..*)?\\.helper$"]);
     if let Some(folder) = folder {

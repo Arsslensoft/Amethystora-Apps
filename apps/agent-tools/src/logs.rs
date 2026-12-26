@@ -29,9 +29,7 @@ const PRIORITIES: [&str; 8] = ["emerg", "alert", "crit", "err", "warning", "noti
 
 /// A time journalctl takes for --since, in the few forms the tool allows: -2h, today, 2026-10-19 08:00
 fn since_ok(since: &str) -> bool {
-    let relative = since.strip_prefix('-').is_some_and(|rest| {
-        rest.len() >= 2 && rest[..rest.len() - 1].chars().all(|c| c.is_ascii_digit()) && rest.ends_with(['s', 'm', 'h', 'd'])
-    });
+    let relative = since.strip_prefix('-').and_then(|rest| rest.strip_suffix(['s', 'm', 'h', 'd'])).is_some_and(|count| !count.is_empty() && count.chars().all(|c| c.is_ascii_digit()));
     relative
         || matches!(since, "today" | "yesterday")
         || (since.len() <= 19 && !since.is_empty() && since.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | ':' | ' ')) && since.starts_with(|c: char| c.is_ascii_digit()))
@@ -135,6 +133,17 @@ pub fn read(request: &Request) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit 2026-12-26, P-5: a last letter of two bytes was cut in its middle, which ended the tool server
+    #[test]
+    fn a_time_with_a_letter_beyond_ascii_is_refused() {
+        for good in ["-2h", "-15m", "today", "2026-10-19 08:00"] {
+            assert!(since_ok(good), "{good}");
+        }
+        for bad in ["-2\u{e9}", "-\u{e9}", "-\u{1f600}", "-2\u{e9}h", "-h", "-", "-2", "", "--2h", "\u{e9}"] {
+            assert!(!since_ok(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn values_never_become_options() {

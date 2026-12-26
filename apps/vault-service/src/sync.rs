@@ -980,15 +980,17 @@ fn put_in_place(service: &mut Service, applying: &mut Applying) -> bool {
             discard(files);
             continue;
         }
-        let new: Vec<usize> = group.writes.iter().filter(|write| store.entry(&write.kind, &write.id).is_none()).map(|write| write.name.len() + write.meta.to_string().len()).collect();
-        if files.iter().any(Option::is_none) || new.len() > entries_left || new.iter().sum::<usize>() > bytes_left {
+        // An item that is there already may come back larger, and takes that much of the room
+        let new = group.writes.iter().filter(|write| store.entry(&write.kind, &write.id).is_none()).count();
+        let more: isize = group.writes.iter().map(|write| store.growth(&write.kind, &write.id, &write.name, &write.meta)).sum();
+        if files.iter().any(Option::is_none) || new > entries_left || (more > 0 && more > bytes_left) {
             applying.full = true;
             applying.skipped.insert(group.cipher.clone());
             discard(files);
             continue;
         }
-        entries_left -= new.len();
-        bytes_left -= new.iter().sum::<usize>();
+        entries_left -= new;
+        bytes_left -= more;
         taken += group.writes.len().max(1);
         items.extend(files.into_iter().flatten());
         linked.push((group.cipher, group.link));
@@ -1509,7 +1511,7 @@ fn start_move(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Next 
             let mut taken = Vec::new();
             let mut full = 0usize;
             for (write, file) in items {
-                let size = write.name.len() + write.meta.to_string().len();
+                let size = store.growth(&write.kind, &write.id, &write.name, &write.meta);
                 match file {
                     Some(file) if entries_left > 0 && size <= bytes_left => {
                         entries_left -= 1;

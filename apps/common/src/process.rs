@@ -182,7 +182,7 @@ pub fn in_terminal_then(args: &[&str], ended: impl Fn() + 'static) {
 /// A page of the Manual, `page` or `page#heading`, and nothing else
 pub fn manual(page: &str) {
     if valid_manual_page(page) {
-        launch("amethystora-manual", &[page]);
+        launch("/usr/bin/amethystora-manual", &[page]);
     }
 }
 

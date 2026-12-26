@@ -23,7 +23,7 @@ fn hosts(registry: &[(String, u16)]) -> Vec<String> {
 
 /// Whether port 443 is forwarded to this account's proxy
 fn on() -> bool {
-    Command::new("systemctl")
+    Command::new("/usr/bin/systemctl")
         .args(["is-enabled", "--quiet", SOCKET_UNIT])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -71,7 +71,7 @@ pub fn add(name: &str, port: &str) -> Result<(), String> {
         })?;
         names::save_cert(&folder, &cert).map_err(|error| error.to_string())?;
         // The running proxy still holds the old certificate
-        let _ = Command::new("systemctl")
+        let _ = Command::new("/usr/bin/systemctl")
             .args(["--user", "try-restart", PROXY_SERVICE])
             .status();
         if let Some(old) = held {

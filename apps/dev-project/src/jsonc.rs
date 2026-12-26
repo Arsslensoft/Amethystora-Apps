@@ -19,7 +19,8 @@ pub fn parse(text: &str) -> Option<Value> {
                 string = false;
             }
         } else if byte == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            while i < bytes.len() && bytes[i] != b'\n' {
+            // A carriage return ends it too, as it does for the reference program: what follows one would be hidden here and read there
+            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') {
                 i += 1;
             }
             continue;
@@ -59,6 +60,10 @@ mod tests {
         assert_eq!(
             super::parse("{\"a\":\"\\\"//\"}"),
             Some(json!({"a": "\"//"}))
+        );
+        assert_eq!(
+            super::parse("{\"a\": 1, // b\r\"c\": 2,\r\n}"),
+            Some(json!({"a": 1, "c": 2}))
         );
         assert_eq!(super::parse("{ /* open"), None);
         assert_eq!(super::parse("{,}x"), None);

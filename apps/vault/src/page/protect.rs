@@ -202,7 +202,7 @@ impl Protected {
 
     /// `ame vault ssh status` says whether it is on, and a press opens a terminal for the other
     async fn draw_agent(&self) {
-        let said = process::run("ame", &["vault", "ssh", "status"]).await;
+        let said = process::run("/usr/bin/ame", &["vault", "ssh", "status"]).await;
         let on = said.ok() && said.stdout.trim_start().starts_with("on");
         self.agent.set_label(&if on { t!("On. Keys stay in the vault, and you approve for 15 minutes at a time.") } else { t!("Off. Turned on, `ssh` asks the vault for its keys, and none of them leaves it.") });
         if let Some(words) = ui::button_words(&self.agent_button) {
