@@ -75,7 +75,10 @@ fn private_folder(folder: impl AsRef<Path>) -> std::io::Result<()> {
 
 /// A file only the account reads, for the same reason
 pub fn write_private(file: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(file)?.write_all(bytes.as_ref())
+    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(file)?;
+    // One that was there keeps its mode, unless a file system without modes holds it
+    let _ = file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600));
+    file.write_all(bytes.as_ref())
 }
 
 /// Everything into a new folder in `into`, named for today; the attachments read with `read`
@@ -271,6 +274,10 @@ mod tests {
         private_folder(root.join("a/b")).unwrap();
         write_private(root.join("a/b/note.md"), b"words").unwrap();
         assert_eq!((mode(&root.join("a/b")), mode(&root.join("a/b/note.md"))), (0o700, 0o600));
+        // And one that is written over
+        std::fs::set_permissions(root.join("a/b/note.md"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(root.join("a/b/note.md"), b"more").unwrap();
+        assert_eq!(mode(&root.join("a/b/note.md")), 0o600);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -8,11 +8,21 @@ use amethystora_ui::gtk::prelude::*;
 use amethystora_ui::{gdk, glib};
 use gdk::gdk_pixbuf::PixbufLoader;
 
-/// As many as the shelf takes: a camera's largest pictures, and 256 MB in memory
+/// As many as the shelf takes: a camera's largest pictures, and 256 MB in memory at the usual 4 bytes each
 const MOST_PIXELS: u64 = 64_000_000;
 
-/// And as many for all the pictures of one note, which may name twenty of them: thirty of a phone's, and 1.6 GB in memory
-const MOST_IN_A_NOTE: u64 = 400_000_000;
+/// And the bytes in memory for all the pictures of one note, which may name twenty of them: thirty of a phone's
+const MOST_IN_A_NOTE: u64 = 1_600_000_000;
+
+/// The most bytes a pixel of this file may take once decoded: 16 bits a colour in a PNG are kept, a TIFF may hold numbers of 32
+fn pixel_bytes(bytes: &[u8]) -> u64 {
+    match bytes {
+        [0xff, 0xd8, ..] => 4,
+        [0x89, b'P', b'N', b'G', ..] => if bytes.get(24) == Some(&16) { 8 } else { 4 },
+        [b'I', b'I', ..] | [b'M', b'M', ..] => 16,
+        _ => 8,
+    }
+}
 
 /// The size a PNG or a JPEG says it has, read here: starting a decoder for it takes longer than the picture does, once a picture
 fn header_size(bytes: &[u8]) -> Option<(i32, i32)> {
@@ -32,7 +42,8 @@ fn header_size(bytes: &[u8]) -> Option<(i32, i32)> {
             0xff => at += 1,
             0x01 | 0xd0..=0xd8 => at += 2,
             0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => return side(number(at + 7, 2)).zip(side(number(at + 5, 2))),
-            0xd9 | 0xda => return None,
+            // Read past by the decoder as noise, or not one of a picture's: what follows is not where a length would say
+            0x00 | 0x02..=0xbf | 0xd9 | 0xda => return None,
             _ => at += 2 + number(at + 2, 2)? as usize,
         }
     }
@@ -62,7 +73,7 @@ fn loader_size(bytes: &[u8]) -> Option<(i32, i32)> {
     size.get()
 }
 
-/// The pictures of one showing of a note, and the pixels left for them
+/// The pictures of one showing of a note, and the bytes left for them
 pub struct Pictures(Cell<u64>);
 
 impl Pictures {
@@ -70,13 +81,14 @@ impl Pictures {
         Pictures(Cell::new(MOST_IN_A_NOTE))
     }
 
-    /// Whether it is a picture, of no more pixels than are decoded, which are then taken from those left
+    /// Whether it is a picture, of no more pixels than are decoded, whose bytes are then taken from those left
     fn fits(&self, bytes: &[u8]) -> bool {
         let Some((width, height)) = size(bytes) else { return false };
         let pixels = u64::from(width.max(0).unsigned_abs()) * u64::from(height.max(0).unsigned_abs());
-        let fits = (1..=MOST_PIXELS.min(self.0.get())).contains(&pixels);
+        let taken = pixels.saturating_mul(pixel_bytes(bytes));
+        let fits = (1..=MOST_PIXELS).contains(&pixels) && taken <= self.0.get();
         if fits {
-            self.0.set(self.0.get() - pixels);
+            self.0.set(self.0.get() - taken);
         }
         fits
     }
@@ -123,10 +135,27 @@ mod tests {
         assert!(texture(bomb).is_none());
         assert!(texture(b"no picture".to_vec()).is_none());
         assert!(texture(Vec::new()).is_none());
+        // What a decoder reads past as noise is not a part with a length: the frame inside that "part" is the real one
+        let real = made("jpeg");
+        let mut hidden = vec![0xff, 0xd8, 0xff, 0x00, 0x00, 0x06];
+        hidden.extend([0x10; 4]);
+        hidden.extend([0xff, 0xc0, 0, 17, 8, 0, 30, 0, 40]);
+        assert_eq!(header_size(&hidden), None);
+        // The size is then the decoder's own word, here a large frame before a small one
+        let frame = (0..real.len()).find(|at| real[*at..].starts_with(&[0xff, 0xc0])).unwrap();
+        let mut large = real.clone();
+        large[frame + 5..frame + 9].copy_from_slice(&[0x23, 0x28, 0x23, 0x28]);
+        let decoy = [0xff, 0xfe, 0, 11, 0xff, 0xc0, 0, 17, 8, 0, 30, 0, 40];
+        let mut sly = vec![0xff, 0xd8, 0xff, 0x00];
+        sly.extend(((large.len() - 2 + 4 + 2) as u16).to_be_bytes());
+        sly.extend(&large[2..]);
+        sly.extend(decoy);
+        assert_ne!(size(&sly), Some((40, 30)));
+        assert!(texture(sly).is_none());
         // Cut anywhere, a header is read or not, and nothing else
         for kind in ["png", "jpeg"] {
             let whole = made(kind);
-            (0..whole.len().min(700)).for_each(|end| drop(header_size(&whole[..end])));
+            (0..whole.len().min(700)).for_each(|end| { header_size(&whole[..end]); });
         }
     }
 
@@ -137,6 +166,11 @@ mod tests {
         large[16..20].copy_from_slice(&8_000u32.to_be_bytes());
         large[20..24].copy_from_slice(&8_000u32.to_be_bytes());
         assert_eq!((0..20).filter(|_| pictures.fits(&large)).count(), 6);
+        // With 16 bits a colour each takes twice as much
+        let mut deep = large.clone();
+        deep[24] = 16;
+        let pictures_of_16 = Pictures::new();
+        assert_eq!((0..20).filter(|_| pictures_of_16.fits(&deep)).count(), 3);
         // A small one still fits, and another showing starts again
         assert!(pictures.fits(&made("png")) && Pictures::new().fits(&large));
     }

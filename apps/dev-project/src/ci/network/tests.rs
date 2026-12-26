@@ -131,6 +131,12 @@ out.write("done\n")
             assert_eq!(seen, "A='1'\ndone\n");
             assert!(done.status.success());
         }
-        (done, _) => eprintln!("pasta or bubblewrap cannot run here: not tested ({done:?})"),
+        (done, _) => {
+            // Only where the tools cannot run at all: a chain that broke is no reason to pass
+            let runs = |program: &str, args: &[&str]| Command::new(program).args(args).output().is_ok_and(|done| done.status.success());
+            let able = Path::new(NFT).exists() && runs(PASTA, &["--config-net", "--", "true"]) && runs("bwrap", &["--ro-bind", "/", "/", "--unshare-user", "--unshare-net", "true"]);
+            assert!(!able && std::env::var_os("DEV_TOOLS_REQUIRED").is_none(), "{done:?}");
+            eprintln!("pasta or bubblewrap cannot run here: not tested ({done:?})");
+        }
     }
 }

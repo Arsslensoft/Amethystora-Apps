@@ -223,6 +223,30 @@ struct Site {
     authority: Authority,
 }
 
+/// The program's end, which counts the greetings (ClientHello) it sends
+#[derive(Debug)]
+struct Greeting(UnixStream, Arc<std::sync::atomic::AtomicUsize>);
+
+impl Read for Greeting {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(into)
+    }
+}
+
+impl Write for Greeting {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        // A second one may follow the compatibility record of six bytes in one write
+        let greets = |at: usize| bytes.get(at) == Some(&22) && bytes.get(at + 5) == Some(&1);
+        if greets(0) || (bytes.first() == Some(&20) && greets(6)) {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
 /// NAME is what its certificate says it is
 fn site(name: &'static str, answer: fn(&str) -> String) -> Site {
     let own = Authority::new().unwrap();
@@ -293,6 +317,7 @@ fn a_list_lets_its_hosts_through_and_a_connection_to_no_other() {
     let port = there.port;
     let asked = Arc::new(Mutex::new(Asked::default()));
     let proxy = list_proxy(vec![HOST.into()], &asked, Box::new(|_, _| Ok(vec!["8.8.8.8".parse().unwrap()])), Box::new(move |_, _| TcpStream::connect(("127.0.0.1", port))));
+    let greetings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     // GROUPS are the keys the client knows, and it sends one of the first: a site that wants another asks for a second greeting
     let ask = |named: Option<&str>, groups: &str| -> String {
         let (mut mine, theirs) = UnixStream::pair().unwrap();
@@ -313,7 +338,7 @@ fn a_list_lets_its_hosts_through_and_a_connection_to_no_other() {
         program.set_verify(openssl::ssl::SslVerifyMode::NONE);
         program.set_groups_list(groups).unwrap();
         let config = program.build().configure().unwrap().verify_hostname(false).use_server_name_indication(named.is_some());
-        let mut tls = match config.connect(named.unwrap_or(HOST), mine) {
+        let mut tls = match config.connect(named.unwrap_or(HOST), Greeting(mine, greetings.clone())) {
             Ok(tls) => tls,
             Err(error) => return format!("no connection: {error}"),
         };
@@ -324,7 +349,10 @@ fn a_list_lets_its_hosts_through_and_a_connection_to_no_other() {
     };
     assert!(amethystora_net_proxy::proxy::own_addresses().is_some(), "this test needs /usr/bin/ip, as the proxy does");
     assert_eq!(ask(Some(HOST), "X25519:P-256"), "HTTP/1.1 200 OK");
-    assert_eq!(ask(Some(HOST), "P-521:P-384"), "HTTP/1.1 200 OK", "with a second greeting");
+    assert_eq!(greetings.swap(0, std::sync::atomic::Ordering::SeqCst), 1);
+    // A key of a kind the site does not take first
+    assert_eq!(ask(Some(HOST), "brainpoolP256r1tls13:P-256"), "HTTP/1.1 200 OK", "with a second greeting");
+    assert_eq!(greetings.load(std::sync::atomic::Ordering::SeqCst), 2, "no second greeting was asked for");
     assert_eq!(asked.lock().unwrap().hosts, [HOST]);
     assert!(proxy.refused.lock().unwrap().is_empty());
     let before = there.heads.lock().unwrap().len();

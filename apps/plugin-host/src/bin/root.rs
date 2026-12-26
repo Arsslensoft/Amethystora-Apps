@@ -17,6 +17,13 @@ fn main() -> ExitCode {
         eprintln!("amethystora-plugin-root: it runs as root, through pkexec");
         return ExitCode::from(1);
     }
+    // The caller's terminal sends its stop (Ctrl+Z) to this too, which would keep the locks from every account
+    // SAFETY: ignoring a signal has no other effect
+    unsafe {
+        for stop in [libc::SIGTSTP, libc::SIGTTIN, libc::SIGTTOU] {
+            libc::signal(stop, libc::SIG_IGN);
+        }
+    }
     // A plugin's own files are created by this program with its own modes; nothing it writes is group or world writable
     // SAFETY: umask has no failure mode
     unsafe { libc::umask(0o022) };

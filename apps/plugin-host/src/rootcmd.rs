@@ -162,10 +162,11 @@ impl Ctx {
         let sent = if args.first().is_some_and(|verb| verb == "prepare") { Some(read_archive(stdin)?) } else { None };
         // And what is said only once the locks are let go: a caller may leave its own pipes full
         let (mut said, mut warned) = (Vec::new(), None);
-        self.locked(uid, args, rest, sent, &mut said, &mut warned)?;
+        let done = self.locked(uid, args, rest, sent, &mut said, &mut warned);
         if let Some(why) = warned {
             eprintln!("amethystora-plugin-root: {why}");
         }
+        done?;
         out.write_all(&said).map_err(|e| e.to_string())
     }
 

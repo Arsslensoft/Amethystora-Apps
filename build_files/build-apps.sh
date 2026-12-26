@@ -32,10 +32,12 @@ dnf5 -y install --repo=fedora --repo=updates --setopt=install_weak_deps=False \
 # openssl-devel is for the openssl crate (keys and certificates, in the one short-lived child of the Vault's that loads
 # libcrypto), whose tests hold the work to what other programs make of it: openssl, osslsigncode, pdfsig and pdftotext
 # (poppler-utils), certutil (nss-tools), ssh-keygen, oathtool, qrencode, a JDK for jarsigner and a private dbus-daemon
-# for the service's desktop tests
+# for the service's desktop tests. passt, bubblewrap and nftables are for the network of a CI run, whose test runs where the
+# build may make a namespace
 if [[ "${half}" == test ]]; then
     dnf5 -y install --repo=fedora --repo=updates --setopt=install_weak_deps=False \
-        openssl osslsigncode poppler-utils nss-tools openssh-clients oathtool qrencode java-latest-openjdk-devel dbus-daemon
+        openssl osslsigncode poppler-utils nss-tools openssh-clients oathtool qrencode java-latest-openjdk-devel dbus-daemon \
+        passt bubblewrap nftables iproute python3
 fi
 # Node's whole ICU data, for the checks of numbers and dates in other languages (Fedora's node has only English without
 # it), the tests' here and those of Amethystora's 20-tests.sh, which runs this node from the layer (mounted at

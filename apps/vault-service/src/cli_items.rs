@@ -46,7 +46,7 @@ fn find(kind: &str, typed: &str) -> Result<String, u8> {
         ref several => {
             // Which they are, so that the person can say one by its id
             for item in several {
-                eprintln!("{}  {}", word(&item["id"]), amethystora_vault_service::peer::clean(&word(&item["name"]), 256));
+                eprintln!("id:{}  {}", word(&item["id"]), amethystora_vault_service::peer::clean(&word(&item["name"]), 256));
             }
             Err(1)
         }
@@ -54,16 +54,20 @@ fn find(kind: &str, typed: &str) -> Result<String, u8> {
 }
 
 /// The item of this id and all of this exact name, else all whose name holds it. Any program of the account may add an item by a name
-/// that is taken while the vault is open, so more than one of a name is never settled here (audit 2026-12-26, P-3).
+/// that is taken while the vault is open, or with another's name for its id, so more than one is never settled here (audit
+/// 2026-12-26, P-3). `id:` before an id says that it is one, which no name can take.
 fn pick<'a>(items: &'a [Value], typed: &str) -> Vec<&'a Value> {
-    let of_id = items.iter().find(|item| item["id"] == json!(typed));
-    // The ids the service makes (`random_hex(8)`) are nobody's name for an item, and typing one always says which. Any other id was
-    // chosen by a program, which may have chosen the name of an item that was there
-    let made_here = typed.len() == 16 && typed.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-    if let Some(item) = of_id.filter(|_| made_here) {
+    if let Some(item) = typed.strip_prefix("id:").and_then(|id| items.iter().find(|item| item["id"] == json!(id))) {
         return vec![item];
     }
-    let named: Vec<&Value> = items.iter().filter(|item| item["name"] == json!(typed) || of_id.is_some_and(|one| one["id"] == item["id"])).collect();
+    let mut named: Vec<&Value> = items.iter().filter(|item| item["name"] == json!(typed) || item["id"] == json!(typed)).collect();
+    // A renewed certificate keeps its name, and so does the one it was made from: the name is the newest one's, where each of the
+    // others says it was renewed into one of these
+    let renewed = |item: &Value| named.iter().any(|other| !item["meta"]["renewed_by"].is_null() && other["id"] == item["meta"]["renewed_by"] && other["id"] != item["id"]);
+    let last: Vec<&Value> = named.iter().copied().filter(|item| !renewed(item)).collect();
+    if last.len() == 1 && last[0]["id"] != json!(typed) && named.iter().all(|item| item["id"] != json!(typed)) {
+        named = last;
+    }
     if !named.is_empty() {
         return named;
     }
@@ -706,9 +710,19 @@ mod tests {
         // A program chose the name of another item as the id of its own: neither is taken for the other
         assert_eq!(ids("02"), ["02", "04"]);
         assert_eq!(ids("03"), ["03"]);
-        // An id the service made is an id, whatever another item is called
-        let made = [json!({"id": "00112233445566aa", "name": "mail"}), json!({"id": "05", "name": "00112233445566aa"})];
-        assert_eq!(pick(&made, "00112233445566aa"), [&made[0]]);
+        // Said to be an id it is one, whatever another item is called
+        assert_eq!((ids("id:02"), ids("id:04")), (vec!["02"], vec!["04"]));
+        assert!(ids("id:server").is_empty());
+        // A renewed certificate's name is the newest one's; one more of that name is settled by nobody
+        let cert = |id: &str, by: serde_json::Value| json!({"id": id, "name": "Me", "meta": {"renewed_by": by}});
+        let mut certs = vec![cert("a", json!("b")), cert("b", json!("c")), cert("c", json!(null))];
+        assert_eq!(pick(&certs, "Me"), [&certs[2]]);
+        assert_eq!(pick(&certs, "a"), [&certs[0]]);
+        certs.push(cert("d", json!(null)));
+        assert_eq!(pick(&certs, "Me").len(), 2 + 2);
+        // Nor by one that says it was renewed into itself or into nothing here
+        let odd = [cert("a", json!("a")), cert("b", json!("elsewhere"))];
+        assert_eq!(pick(&odd, "Me").len(), 2);
         assert_eq!(ids("lap"), ["03"]);
         assert_eq!(ids("SERV"), ["01", "02"]);
         assert!(ids("nothing").is_empty());

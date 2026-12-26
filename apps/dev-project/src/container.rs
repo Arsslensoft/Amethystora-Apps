@@ -19,12 +19,10 @@ use crate::util::{self, clean, say, tr, trf};
 const USAGE: &str = "usage: ame dev container up|shell|editor [FOLDER]";
 const MOST_CONFIG: u64 = 256 * 1024;
 const MOST_FILES: usize = 64;
-const PODMAN: [&str; 4] = [
-    "--docker-path",
-    "podman",
-    "--docker-compose-path",
-    "podman-compose",
-];
+/// The one program that reads compose files, for the question and for the run: `podman compose` would pick whichever it finds
+/// first, and two of them make different things of the same files
+const COMPOSE: &str = "/usr/libexec/docker/cli-plugins/docker-compose";
+const PODMAN: [&str; 4] = ["--docker-path", "podman", "--docker-compose-path", COMPOSE];
 
 #[derive(Debug)]
 pub struct Found {
@@ -130,6 +128,17 @@ fn checked(found: &Found) -> Result<(), String> {
             ));
         }
     }
+    // Of two of these, the program builds one and starts another, so the image asked about would not be the one that runs
+    let kinds = [
+        json.get("dockerComposeFile").is_some(),
+        json.get("image").is_some(),
+        json.get("dockerFile").is_some() || json["build"].get("dockerfile").is_some(),
+    ];
+    if kinds.into_iter().filter(|there| *there).count() > 1 {
+        return Err(tr(
+            "devcontainer.json names more than one thing to start from (image, dockerFile, dockerComposeFile), so what would run cannot be told and nothing is run. Keep one of them.",
+        ));
+    }
     let contexts = [&json["context"], &json["build"]["context"]];
     let names = [
         &json["dockerComposeFile"],
@@ -161,38 +170,88 @@ fn checked(found: &Found) -> Result<(), String> {
             ));
         }
     }
-    leads_out(found, base, &texts(json))
+    leads_out(found, base, json)
 }
 
-/// Refuses a path that looks like the project's own and is a link out of it: the question would show the harmless name
-fn leads_out(found: &Found, base: &Path, texts: &[&str]) -> Result<(), String> {
-    for text in texts {
-        let text = text.replace(
-            "${localWorkspaceFolder}",
-            &found.folder.display().to_string(),
-        );
-        for part in text.split([':', '=', ',', '\n']) {
-            let part = part
-                .trim()
-                .trim_start_matches("- ")
-                .trim_matches(['"', '\'']);
-            let path = util::plain(&base.join(part));
-            if part.is_empty() || !path.starts_with(&found.folder) {
-                continue;
-            }
-            if fs::canonicalize(&path).is_ok_and(|real| !real.starts_with(&found.folder)) {
-                return Err(trf(
-                    "{file} is a link that leads outside this project, so nothing is run.",
-                    &[("file", &shown(&Value::from(part)))],
-                ));
+/// Refuses a path that looks like the project's own and is a link out of it: the question would show the harmless name. podman
+/// starts from the project's folder and the reference program from the configuration's, so a name is tried after both
+fn leads_out(found: &Found, base: &Path, value: &Value) -> Result<(), String> {
+    let folder = found.folder.display().to_string();
+    let name = found.folder.file_name().unwrap_or_default();
+    for text in texts(value) {
+        let text = text
+            .replace("${localWorkspaceFolder}", &folder)
+            .replace("${localWorkspaceFolderBasename}", &name.to_string_lossy());
+        for part in std::iter::once(text.as_str()).chain(text.split([':', '=', ',', '\n'])) {
+            let part = part.trim().trim_matches(['"', '\'']);
+            // The name joined to its option: -v./data
+            let joined = part
+                .strip_prefix('-')
+                .filter(|rest| !rest.starts_with('-'))
+                .and_then(|rest| rest.split_once('v'))
+                .map(|(_, path)| path);
+            for part in [Some(part), joined].into_iter().flatten() {
+                for start in [base, &found.folder] {
+                    let whole = start.join(part);
+                    let path = util::plain(&whole);
+                    if part.is_empty() || !path.starts_with(&found.folder) {
+                        continue;
+                    }
+                    // `..` as text, and as the system takes it, after the links before it
+                    if [path, whole].iter().any(|path| {
+                        fs::canonicalize(path).is_ok_and(|real| !real.starts_with(&found.folder))
+                    }) {
+                        return Err(trf(
+                            "{file} is a link that leads outside this project, so nothing is run.",
+                            &[("file", &shown(&Value::from(part)))],
+                        ));
+                    }
+                }
             }
         }
     }
     Ok(())
 }
 
-/// The compose files as podman-compose reads them, with what they include and the variables of `.env` put in: what is shown,
-/// asked about and remembered. Empty without compose files.
+/// The project's name for compose, as the reference program makes it: from the folder of the first compose file
+fn project_name(found: &Found) -> String {
+    let files = named_files(found);
+    let folder = files.first().and_then(|f| f.parent()).unwrap_or(&found.folder);
+    let last = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = match (last(folder), folder.parent()) {
+        (own, Some(above)) if own == ".devcontainer" => format!("{}_devcontainer", last(above)),
+        (own, _) => own,
+    };
+    let name: String = name
+        .to_lowercase()
+        .chars()
+        .filter(|c| matches!(c, 'a'..='z' | '0'..='9' | '-' | '_'))
+        .collect();
+    let name = name.trim_start_matches(['-', '_']);
+    let name = if name.is_empty() { "project" } else { name };
+    name.to_string()
+}
+
+/// Where and with what the engine is started, the same for the question and for the run: a compose file can read any of it
+fn engine(command: &mut Command, found: &Found, tmp: &Path) {
+    command
+        .current_dir(&found.folder)
+        // The folder's files stay the person's inside a rootless container
+        .env("PODMAN_USERNS", "keep-id")
+        .env("PODMAN_COMPOSE_PROVIDER", COMPOSE)
+        .env("COMPOSE_PROJECT_NAME", project_name(found))
+        // Nothing is fetched before the person has said yes, and no file from elsewhere is one they were shown
+        .env("COMPOSE_EXPERIMENTAL_GIT_REMOTE", "false")
+        .env("COMPOSE_EXPERIMENTAL_OCI_REMOTE", "false")
+        .env("TMPDIR", tmp);
+}
+
+fn temporary() -> PathBuf {
+    util::cache().join("container-tmp")
+}
+
+/// What the compose files come to, by the program that will run them: with what they include or extend, every profile's services
+/// and the variables put in. It is shown, asked about and remembered. Empty without compose files.
 fn composed(found: &Found) -> Result<String, String> {
     let base = found.config.parent().unwrap_or(&found.folder);
     let files: Vec<PathBuf> = list(&found.json["dockerComposeFile"])
@@ -200,53 +259,28 @@ fn composed(found: &Found) -> Result<String, String> {
         .filter_map(Value::as_str)
         .map(|name| named(base, name))
         .collect();
-    let Some(first) = files.first() else {
+    if files.is_empty() {
         return Ok(String::new());
-    };
-    // Its variables named PODMAN_ are podman's own settings, which the files do not show
-    for folder in [first.parent().unwrap_or(base), &found.folder] {
-        let file = folder.join(".env");
-        let text = match fs::symlink_metadata(&file) {
-            Ok(_) => util::read_text(&file, MOST_CONFIG).map_err(|_| {
-                trf(
-                    "{file} could not be read (a link, missing or too large), so nothing is run.",
-                    &[("file", &shown(&Value::from(file.display().to_string())))],
-                )
-            })?,
-            Err(_) => continue,
-        };
-        if text.contains("PODMAN_") {
-            return Err(tr(
-                "The .env file beside the compose file changes podman's own settings (PODMAN_), so nothing is run.",
-            ));
-        }
     }
-    let mut command = Command::new(PODMAN[3]);
-    command.current_dir(&found.folder);
+    let mut command = Command::new(PODMAN[1]);
+    engine(&mut command, found, &temporary());
+    command.arg("compose");
     for file in &files {
         command.arg("-f").arg(file);
     }
-    let text = util::output(command.arg("config"))
-        .ok_or_else(|| tr("podman-compose could not read the compose files, so nothing is run."))?;
-    compose_checked(found, first.parent().unwrap_or(base), &text)?;
+    let text = util::output(command.args(["--profile", "*", "config", "--format", "json"]))
+        .ok_or_else(|| tr("The compose files could not be read, so nothing is run. Files taken from the network (include) are not."))?;
+    compose_checked(found, &text)?;
     Ok(text)
 }
 
-/// `extends` is the one thing podman-compose leaves as it is written: another file's service, which is not shown
-fn compose_checked(found: &Found, base: &Path, text: &str) -> Result<(), String> {
-    if text.len() as u64 > MOST_CONFIG {
-        return Err(tr("A compose file could not be read, so nothing is run."));
-    }
-    if text.lines().any(|line| {
-        line.trim_start_matches([' ', '-', '"', '\''])
-            .strip_prefix("extends")
-            .is_some_and(|rest| rest.trim_start_matches(['"', '\'']).starts_with(':'))
-    }) {
-        return Err(tr(
-            "A compose file takes a service from elsewhere (extends), which cannot be shown here, so nothing is run. Write the service out, or use include.",
-        ));
-    }
-    leads_out(found, base, &text.lines().collect::<Vec<_>>())
+fn compose_checked(found: &Found, text: &str) -> Result<(), String> {
+    let whole = Some(text)
+        .filter(|text| text.len() as u64 <= MOST_CONFIG)
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .filter(|whole| whole["services"].is_object())
+        .ok_or_else(|| tr("A compose file could not be read, so nothing is run."))?;
+    leads_out(found, &found.folder, &whole)
 }
 
 fn list(value: &Value) -> Vec<&Value> {
@@ -301,13 +335,12 @@ const INSIDE: [&str; 5] = [
 
 /// Keys that reach nothing of this computer: names, what holds inside the container, and an editor's own settings. Any other
 /// is shown.
-const HARMLESS: [&str; 24] = [
+const HARMLESS: [&str; 23] = [
     "$schema",
     "name",
     "context", // checked before: a folder of the project
     "workspaceFolder",
     "service",
-    "runServices",
     "remoteUser",
     "containerUser",
     "updateRemoteUserUID",
@@ -371,6 +404,10 @@ pub fn reaches(json: &Value) -> (Vec<String>, Vec<String>) {
         (
             "dockerComposeFile",
             tr("starts the services of a compose file (shown below)"),
+        ),
+        (
+            "runServices",
+            tr("starts these services of the compose files"),
         ),
         ("build", tr("builds an image")),
         ("dockerFile", tr("builds an image")),
@@ -511,6 +548,10 @@ pub fn image_reaches(label: &str, config: &Value) -> Vec<String> {
             }
         }
     }
+    let gpu = |value: &Value| !matches!(value["hostRequirements"]["gpu"], Value::Null | Value::Bool(false));
+    if entries.iter().any(gpu) && !gpu(config) {
+        out.push(tr("hostRequirements: gives it this computer's GPU"));
+    }
     let shown_before = variables(config);
     let more = variables(&Value::from(entries));
     out.extend(reads(&more.difference(&shown_before).cloned().collect()));
@@ -626,12 +667,8 @@ pub fn devcontainer(
         .arg("--workspace-folder")
         .arg(&found.folder)
         .arg("--config")
-        .arg(&found.config)
-        // Where podman-compose looks for .env, as when it was asked what the files come to
-        .current_dir(&found.folder)
-        // The folder's files stay the person's inside a rootless container
-        .env("PODMAN_USERNS", "keep-id")
-        .env("TMPDIR", tmp);
+        .arg(&found.config);
+    engine(&mut command, found, tmp);
     if let Some(overridden) = overridden {
         command.arg("--override-config").arg(overridden);
     }
@@ -716,7 +753,7 @@ fn up(folder: &Path) -> Result<(), String> {
     let _temporary = Temporary(vec![overridden.clone()]);
     util::write_new(&overridden, labelled(&found.json).to_string().as_bytes())
         .map_err(|e| e.to_string())?;
-    let tmp = util::cache().join("container-tmp");
+    let tmp = temporary();
     let user = util::username().ok_or_else(|| tr("The container could not be made."))?;
     no_fetch(&tmp, &user).map_err(|e| e.to_string())?;
     let mut added = String::new();

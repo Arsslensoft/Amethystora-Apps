@@ -440,6 +440,10 @@ fn a_repository_further_down_is_looked_into() {
         ("a commondir that leads away", vec![(".git/config", plain), (".git/commondir", "/somewhere/else\n")], ".git/commondir: names a repository elsewhere"),
         ("a commondir to a folder here", vec![(".git/commondir", "../other\n"), ("other/config", monitor)], "other/config: [core] fsmonitor"),
         ("a commondir whose target has one too", vec![(".git/commondir", "../other\n"), ("other/commondir", "x\n"), ("other/config", monitor)], "other/config: [core] fsmonitor"),
+        ("two sections on one line", vec![(".git/config", "[a] [core] fsmonitor = /x/run-me\n")], "[core] fsmonitor = /x/run-me"),
+        ("a file called true", vec![(".git/config", "[include]\n\tpath = true\n")], "[include] path = true"),
+        ("hooks in a folder called true", vec![(".git/config", "[core]\n\thooksPath = true\n")], "hookspath = true"),
+        ("behind a byte order mark", vec![(".git/config", "\u{feff}[include]\n\tpath = x\n")], "path = x"),
         ("a submodule's update", vec![(".git/config", "[submodule \"m\"]\n\tupdate = !/x/run-me\n")], "update = !/x/run-me"),
         ("a worktree's settings", vec![(".git/config.worktree", monitor)], ".git/config.worktree: [core] fsmonitor"),
         ("a setting on its section's line", vec![(".git/config", "[core] fsmonitor = /x/run-me\n")], "[core] fsmonitor = /x/run-me"),
@@ -454,6 +458,12 @@ fn a_repository_further_down_is_looked_into() {
     let mut files: Vec<(&str, &str)> = samples.iter().map(|name| (name.as_str(), "x")).collect();
     files.extend([(".git/config", plain), (".git/hooks/zz", "x")]);
     assert!(by_itself("samples", &files).contains(".git/hooks/zz: a git hook"));
+    let home = temp("commondir-link");
+    put(home.join(".git/config"), "[core]\n\tfsmonitor = true\n[pager]\n\tstatus = false\n");
+    assert!(inspect::inspect(&home).found.is_empty());
+    std::os::unix::fs::symlink("/somewhere/common", home.join(".git/commondir")).unwrap();
+    assert!(inspect::inspect(&home).found.iter().any(|f| f.by_itself && f.file == ".git/commondir" && f.what.contains("could not be read")));
+    std::fs::remove_dir_all(&home).unwrap();
     // An ordinary submodule and a nested repository with nothing in them say nothing
     let quiet = by_itself("nested-quiet", &[
         (".git/config", plain), ("lib/.git", "gitdir: ../.git/modules/lib\n"), (".git/modules/lib/config", "[core]\n\tworktree = ../../../lib\n"), (".git/modules/lib/HEAD", "x"),

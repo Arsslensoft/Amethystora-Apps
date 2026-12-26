@@ -83,7 +83,8 @@ pub fn jsonc(text: &str) -> Option<Value> {
             }
             '/' if chars.peek() == Some(&'/') => {
                 for c in chars.by_ref() {
-                    if matches!(c, '\n' | '\r') {
+                    // The ends of a line for VS Code's own reader, which takes the last two as well
+                    if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
                         out.push('\n');
                         break;
                     }
@@ -129,9 +130,10 @@ fn command_words(value: &Value) -> Vec<String> {
 
 fn editor(name: &str, value: &Value, report: &mut Report) {
     if name.ends_with("tasks.json") {
-        for task in value["tasks"].as_array().into_iter().flatten() {
+        let tasks = [&value["tasks"], &value["linux"]["tasks"]];
+        for task in tasks.into_iter().filter_map(Value::as_array).flatten() {
             let label = task["label"].as_str().unwrap_or("a task");
-            let what = [command_words(&task["command"]), command_words(&task["args"]), command_words(&task["script"])].concat().join(" ");
+            let what = [command_words(&task["command"]), command_words(&task["args"]), command_words(&task["script"]), command_words(&task["linux"]["command"]), command_words(&task["linux"]["args"])].concat().join(" ");
             let opens = task["runOptions"]["runOn"].as_str() == Some("folderOpen");
             report.add(opens, true, name, format!("{}{label}: {what}", if opens { "starts when the folder opens, " } else { "task " }));
         }
@@ -599,7 +601,12 @@ fn is_repository(names: &[String]) -> bool {
 /// What the repository at GIT, called NAME here, would run at the next git command in it. Gives back its settings' text
 fn repository_folder(git: &Path, name: &str, root: &Path, report: &mut Report) -> String {
     // Settings and hooks of a worktree's are in the repository it is one of. git reads this name once: one in there is nothing to it
-    if let Some(common) = read(&git.join("commondir")) {
+    let file = git.join("commondir");
+    let common = read(&file);
+    if common.is_none() && std::fs::symlink_metadata(&file).is_ok() {
+        report.add(true, true, &format!("{name}/commondir"), "could not be read (a link?), and git takes its settings and hooks from where it leads");
+    }
+    if let Some(common) = common {
         match std::fs::canonicalize(git.join(common.trim_end_matches(['\n', '\r']))) {
             Ok(real) if real.starts_with(root) => {
                 if real != git {
@@ -644,10 +651,10 @@ const GIT_RUNS: &[&str] = &[
 
 fn git_settings(name: &str, config: &str, report: &mut Report) {
     let mut section = String::new();
-    for line in config.lines() {
+    for line in config.trim_start_matches('\u{feff}').lines() {
         let mut line = line.trim();
-        if line.starts_with('[') {
-            // A setting can stand on its section's own line. A ] in quotes is the name's
+        while line.starts_with('[') {
+            // A setting can stand on its section's own line, and so can another section. A ] in quotes is the name's
             let mut quoted = false;
             let end = line.char_indices().find(|(at, c)| {
                 quoted ^= *c == '"' && !line[..*at].ends_with('\\');
@@ -668,7 +675,9 @@ fn git_settings(name: &str, config: &str, report: &mut Report) {
             || section.starts_with("[include")
             || bare.starts_with("ext::")
             || section.contains("ext::");
-        if runs && !matches!(value, "false" | "true") {
+        // A yes or a no, where one is taken: for any other key it is a name, of a file or a program
+        let switch = (key == "fsmonitor" || section.starts_with("[pager")) && ["true", "false", "yes", "no", "on", "off", "1", "0"].contains(&value.to_ascii_lowercase().as_str());
+        if runs && !switch {
             report.add(true, true, name, format!("{section} {key} = {value}: git runs or reads this"));
         }
     }

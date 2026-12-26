@@ -1927,6 +1927,10 @@ impl Notes {
         let mut out = HashMap::new();
         let pictures = crate::picture::Pictures::new();
         for id in backend::resource_links(body) {
+            // One the note names twice is read and counted once
+            if out.contains_key(&format!("res://{id}/")) {
+                continue;
+            }
             let backend = self.backend.borrow();
             if let Ok(bytes) = backend.read_resource(&id) {
                 if let Some(texture) = pictures.texture(bytes) {

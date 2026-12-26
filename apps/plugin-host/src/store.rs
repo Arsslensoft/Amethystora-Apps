@@ -16,6 +16,9 @@ use serde_json::Value;
 
 use crate::tree;
 
+/// How long a verb waits for another one to end
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 1 } else { 60 });
+
 pub const ROOT: &str = "/var/lib/amethystora/plugins";
 /// What the image ships: read-only, in the signed image, in the same sandbox as anyone's
 pub const SHIPPED: &str = "/usr/share/amethystora/plugins";
@@ -145,9 +148,18 @@ impl Store {
         use std::os::fd::AsRawFd;
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(".lock")).map_err(|e| e.to_string())?;
+        // Another account's verb may be held up for as long as it likes: this one then says so, and does not wait for ever
+        let end = std::time::Instant::now() + LOCK_WAIT;
         // SAFETY: a descriptor this function owns, for the call
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
-            return Err(std::io::Error::last_os_error().to_string());
+        while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            let why = std::io::Error::last_os_error();
+            if !matches!(why.raw_os_error(), Some(libc::EWOULDBLOCK | libc::EINTR)) {
+                return Err(why.to_string());
+            }
+            if std::time::Instant::now() >= end {
+                return Err("another change of the plugins is still running".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
         Ok(file)
     }
@@ -222,6 +234,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_lock_somebody_keeps_is_not_waited_for_without_end() {
+        let dir = temp("lock");
+        let store = Store { root: dir.clone(), shipped: dir.join("shipped") };
+        let held = store.lock(&dir).unwrap();
+        assert!(store.lock(&dir).unwrap_err().contains("still running"));
+        drop(held);
+        assert!(store.lock(&dir).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

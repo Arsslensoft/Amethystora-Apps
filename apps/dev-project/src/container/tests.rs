@@ -259,82 +259,117 @@ fn an_unknown_key_and_every_variable_are_shown() {
     );
 }
 
-/// What podman-compose says the files come to is what is asked about, so what it leaves out of that is refused
 #[test]
-fn a_compose_file_that_cannot_be_shown_is_refused() {
-    let (top, folder) = project("compose");
-    let found = with(
-        &folder,
-        json!({"dockerComposeFile": "../c.yml", "service": "app"}),
-    );
-    let app = |more: &str| format!("services:\n  app:\n    image: x\n{more}");
+fn an_image_s_gpu_is_asked_about() {
+    let label = r#"[{"hostRequirements": {"gpu": "optional"}}]"#;
+    assert_eq!(image_reaches(label, &json!({})).len(), 1);
+    assert!(image_reaches(label, &json!({"hostRequirements": {"gpu": true}})).is_empty());
+}
+
+/// The reference program builds from one of them and starts another, whose label nobody would be asked about
+#[test]
+fn two_things_to_start_from_are_refused() {
+    let (top, folder) = project("two");
     for bad in [
-        "    extends:\n      file: ../other.yml\n      service: q\n",
-        "    volumes:\n    - ./data:/d\n",
-        "    volumes:\n    - source: data\n      target: /d\n      type: bind\n",
-        "    env_file:\n    - data/token\n",
+        json!({"image": "x", "dockerComposeFile": "c.yml", "service": "app"}),
+        json!({"image": null, "dockerComposeFile": "c.yml", "service": "app"}),
+        json!({"dockerFile": "Dockerfile", "dockerComposeFile": "c.yml", "service": "app"}),
+        json!({"image": "x", "build": {"dockerfile": "Dockerfile"}}),
     ] {
-        fs::write(top.join("keys/token"), "A=1").unwrap();
-        assert!(
-            compose_checked(&found, &folder, &app(bad)).is_err(),
-            "{bad}"
-        );
+        assert!(checked(&with(&folder, bad.clone())).is_err(), "{bad}");
     }
-    for good in [
-        "    volumes:\n    - .:/workspace:z\n    - /etc/shown:/d\n",
-        "    env_file:\n    - .env\n",
-        "    labels:\n      a: this extends nothing\n",
-    ] {
-        assert_eq!(
-            compose_checked(&found, &folder, &app(good)),
-            Ok(()),
-            "{good}"
-        );
-    }
-    // podman's own settings, which the files would not show
-    fs::write(folder.join(".env"), "PODMAN_USERNS=host\n").unwrap();
-    assert!(composed(&found).unwrap_err().contains("PODMAN_"));
-    // Without compose files there is nothing to read
-    assert_eq!(
-        composed(&with(&folder, json!({"image": "x"}))),
-        Ok(String::new())
-    );
+    assert_eq!(checked(&with(&folder, json!({"image": "x", "build": {"options": ["--pull"]}}))), Ok(()));
     fs::remove_dir_all(top).unwrap();
 }
 
-/// podman-compose itself, where it is there: what a file includes is in what is shown, and a service taken from another is refused
+/// podman takes a name after the project's folder, and an option may hold it without a space
 #[test]
-fn compose_files_are_read_whole_where_podman_compose_is() {
-    if util::output(Command::new("podman-compose").arg("--version")).is_none() {
-        eprintln!("podman-compose is not here: not tested");
+fn a_link_out_is_found_however_it_is_written() {
+    let (top, folder) = project("links");
+    fs::create_dir_all(top.join("keys/in")).unwrap();
+    for bad in [
+        json!({"image": "x", "runArgs": ["-v", "./data:/d"]}),
+        json!({"image": "x", "runArgs": ["-v./data:/d"]}),
+        json!({"image": "x", "runArgs": ["-itv./data:/d"]}),
+        json!({"image": "x", "runArgs": ["--volume=data:/d"]}),
+        json!({"image": "x", "runArgs": ["-v", "./data/in/../in:/d"]}),
+        json!({"image": "x", "mounts": ["type=bind,source=${localWorkspaceFolder}/../${localWorkspaceFolderBasename}/data,target=/d"]}),
+        json!({"image": "x", "mounts": [{"type": "bind", "source": "${localWorkspaceFolder}/data", "target": "/d"}]}),
+    ] {
+        assert!(checked(&with(&folder, bad.clone())).is_err(), "{bad}");
+    }
+    for good in [
+        json!({"image": "x", "runArgs": ["-v", "./.devcontainer:/d", "--init", "-e", "A=b"]}),
+        json!({"image": "x", "runArgs": ["-v", "/etc/shown:/d"]}),
+    ] {
+        assert_eq!(checked(&with(&folder, good.clone())), Ok(()), "{good}");
+    }
+    fs::remove_dir_all(top).unwrap();
+}
+
+#[test]
+fn a_compose_file_that_leads_out_is_refused() {
+    let (top, folder) = project("compose");
+    let found = with(&folder, json!({"dockerComposeFile": "../c.yml", "service": "app"}));
+    let long = format!("d\u{e1}ta {}", "with spaces ".repeat(12));
+    std::os::unix::fs::symlink(top.join("keys"), folder.join(long.trim())).unwrap();
+    let app = |source: &Path| {
+        json!({"services": {"app": {"volumes": [{"type": "bind", "source": source, "target": "/d"}]}}}).to_string()
+    };
+    for bad in [folder.join("data"), folder.join(long.trim())] {
+        assert!(compose_checked(&found, &app(&bad)).is_err(), "{bad:?}");
+    }
+    for good in [folder.clone(), PathBuf::from("/etc/shown")] {
+        assert_eq!(compose_checked(&found, &app(&good)), Ok(()), "{good:?}");
+    }
+    assert!(compose_checked(&found, "not json").is_err());
+    // Without compose files there is nothing to read
+    assert_eq!(composed(&with(&folder, json!({"image": "x"}))), Ok(String::new()));
+    fs::remove_dir_all(top).unwrap();
+}
+
+/// The question and the run start the same program, in the same place and with the same variables: a compose file can read them
+#[test]
+fn what_is_asked_and_what_is_run_read_compose_files_alike() {
+    let (top, folder) = project("My.Alike");
+    let found = with(&folder, json!({"dockerComposeFile": "c.yml", "service": "app"}));
+    let mut asked = Command::new("podman");
+    engine(&mut asked, &found, Path::new("/t"));
+    let run = devcontainer("devcontainer", "up", &found, None, Path::new("/t"));
+    assert!(asked.get_envs().eq(run.get_envs()));
+    assert_eq!(asked.get_current_dir(), run.get_current_dir());
+    let args: Vec<_> = run.get_args().map(|a| a.to_string_lossy()).collect();
+    assert!(args.windows(2).any(|a| a[0] == "--docker-compose-path" && a[1] == COMPOSE), "{args:?}");
+    assert_eq!(project_name(&found), "project_devcontainer");
+    let above = with(&folder, json!({"dockerComposeFile": "../c.yml", "service": "app"}));
+    assert_eq!(project_name(&above), "project");
+    fs::remove_dir_all(top).unwrap();
+}
+
+/// The real program, where it is there
+#[test]
+fn compose_files_are_read_whole_where_their_program_is() {
+    let there = Path::new(COMPOSE).exists() && util::output(Command::new("podman").arg("--version")).is_some();
+    if !there {
+        assert!(std::env::var_os("DEV_TOOLS_REQUIRED").is_none(), "podman and {COMPOSE} are not installed");
+        eprintln!("docker-compose is not here: not tested");
         return;
     }
-    let (top, folder) = project("podman-compose");
-    let found = with(
-        &folder,
-        json!({"dockerComposeFile": "../c.yml", "service": "app"}),
-    );
-    fs::write(folder.join(".env"), "WHERE=/etc\n").unwrap();
-    fs::write(
-        folder.join("c.yml"),
-        "include: [more.yml]\nservices:\n  app:\n    image: x\n    volumes: ['${WHERE}:/e']\n",
-    )
-    .unwrap();
-    fs::write(
-        folder.join("more.yml"),
-        "services:\n  inc:\n    image: x\n    privileged: true\n",
-    )
-    .unwrap();
+    let (top, folder) = project("docker-compose");
+    let found = with(&folder, json!({"dockerComposeFile": "../c.yml", "service": "app"}));
+    let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
+    write(".env", "WHERE=/etc\n");
+    write("other.env", "PLACE=/home/somebody\n");
+    write("c.yml", "include: [{path: more.yml, env_file: other.env}]\nservices:\n  app:\n    extends: {file: base.yml, service: b}\n    volumes: ['${WHERE}:/e']\n");
+    write("base.yml", "services:\n  b:\n    image: x\n    privileged: true\n");
+    write("more.yml", "services:\n  hidden:\n    image: x\n    profiles: [p]\n    volumes: ['${PLACE:-./ok}:/h']\n    environment: {U: '${PODMAN_USERNS}'}\n");
     let text = composed(&found).unwrap();
-    assert!(
-        text.contains("privileged: true") && text.contains("/etc:/e"),
-        "{text}"
-    );
-    fs::write(
-        folder.join("c.yml"),
-        "services:\n  app:\n    'extends': {file: more.yml, service: inc}\n",
-    )
-    .unwrap();
-    assert!(composed(&found).is_err());
+    for wanted in ["\"privileged\": true", "\"/etc\"", "\"/home/somebody\"", "\"keep-id\"", "\"hidden\""] {
+        assert!(text.contains(wanted), "{wanted}: {text}");
+    }
+    write("more.yml", "services:\n  hidden:\n    image: x\n    volumes: ['./data:/h']\n");
+    assert!(composed(&found).is_err(), "a link out");
+    write("c.yml", "include: ['oci://127.0.0.1:1/x']\nservices: {app: {image: x}}\n");
+    assert!(composed(&found).is_err(), "a file from the network");
     fs::remove_dir_all(top).unwrap();
 }
