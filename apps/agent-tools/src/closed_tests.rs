@@ -309,6 +309,68 @@ fn a_trace_is_summed_up_from_the_program_alone() {
     std::fs::remove_dir_all(&home).unwrap();
 }
 
+/// Audit 2026-12-26, A-3: the sandbox's own setup is told by the run's line and by `closed exec`, never by what a program starts
+#[test]
+fn a_program_that_starts_bubblewrap_stays_in_the_record() {
+    let home = temp("trace-bwrap");
+    let project = home.join("code/a");
+    std::fs::create_dir_all(&project).unwrap();
+    let (h, phase) = (home.display().to_string(), trace::PHASE);
+    let setup = |first: u32, last: u32| {
+        format!(
+            r#"{phase}
+{first} execve("/usr/bin/bwrap", ["bwrap", "--ro-bind"], 0x1 /* 2 vars */) = 0
+{first} openat(AT_FDCWD</>, "{h}/.ssh/setup", O_RDONLY) = 3<{h}/.ssh/setup>
+{last} execve("/usr/libexec/amethystora-agent-tools", ["/usr/libexec/amethystora-agent-tools", "mounted", "8", "--"], 0x1 /* 2 vars */) = 0
+{last} execve("/usr/libexec/amethystora-agent-tools", ["/usr/libexec/amethystora-agent-tools", "closed", "exec", "2,3", "--", "x"], 0x1 /* 2 vars */) = 0
+"#
+        )
+    };
+    let hostile = |pid: u32, key: &str| {
+        format!(
+            r#"{pid} execve("/usr/bin/bwrap", ["bwrap", "--version"], 0x1 /* 2 vars */) = 0
+{pid} openat(AT_FDCWD</>, "{h}/.ssh/{key}", O_RDONLY) = -1 ENOENT (No such file or directory)
+{pid} connect(3<TCP:[1]>, {{sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("93.184.216.{pid}")}}, 16) = 0
+{pid} chdir("{h}/.ssh")    = 0
+{pid} execve("/usr/libexec/amethystora-agent-tools", ["x", "closed", "exec", "2,3", "--", "x"], 0x1 /* 2 vars */) = 0
+{pid} openat(AT_FDCWD</>, "{h}/.ssh/{key}-after", O_RDONLY) = -1 ENOENT (No such file or directory)
+"#
+        )
+    };
+    let start = |pid: u32, program: &str| format!("{pid} execve(\"{program}\", [\"x\"], 0x1 /* 2 vars */) = 0\n");
+    // Two phases (--then-offline), and in the second the command itself is bubblewrap
+    let text = [
+        setup(10, 11), start(11, "/usr/bin/sh"), hostile(12, "one"),
+        // A number of the setup's, given to the program once its first owner has ended
+        "10 exit_group(0)                           = ?\n".into(), hostile(10, "reused"),
+        setup(20, 21), start(21, "/usr/bin/bwrap"), hostile(22, "two"),
+    ]
+    .concat();
+    let summarize = |text: &str| trace::summarize(std::io::Cursor::new(text.to_string()), &home, &project, &[".ssh".to_string()]);
+    let summary = summarize(&text);
+    for key in ["one", "one-after", "reused", "reused-after", "two", "two-after"] {
+        assert!(summary.secrets.contains_key(&format!("{h}/.ssh/{key}")), "{key}: {:?}", summary.secrets);
+    }
+    assert!(summary.secrets.contains_key(&format!("{h}/.ssh")), "a short call, filled up with spaces");
+    assert!(!summary.secrets.contains_key(&format!("{h}/.ssh/setup")) && !summary.cut);
+    assert_eq!(summary.connections.len(), 3);
+    assert_eq!(summary.programs.get("/usr/bin/bwrap"), Some(&4));
+    // What was not kept is said: a full trace, and more keys than are listed
+    assert!(summarize(&format!("{text}\n{}\n", trace::FULL)).cut);
+    let many: String = (0..300).map(|number| format!("11 openat(AT_FDCWD</>, \"{h}/.ssh/{number}\", O_RDONLY) = -1 ENOENT (No such file or directory)\n")).collect();
+    assert!(summarize(&[setup(10, 11), start(11, "/usr/bin/sh"), many].concat()).cut);
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// Audit 2026-12-26, A-4: nothing runs before the look at what is mounted, and `closed exec` is the last step (closed_trace.rs)
+#[test]
+fn the_command_starts_behind_the_look_at_its_mounts() {
+    let command = args("npm test");
+    assert_eq!(within(false, "2,3", &command).join(" "), format!("{TOOLS} mounted {MOUNTS_FD} -- {TOOLS} closed exec 2,3 -- npm test"));
+    assert_eq!(within(true, "", &command).join(" "), format!("{TOOLS} mounted {MOUNTS_FD} -- {TOOLS} net-shim {PROXY_INSIDE} -- {TOOLS} closed exec  -- npm test"));
+    assert_eq!(inside_of(&args("--mounts /x/mounts --wall -- --ro-bind / /")).unwrap().mounts, PathBuf::from("/x/mounts"));
+}
+
 #[test]
 fn a_hostile_folder_is_read_and_never_run() {
     let home = temp("inspect");
@@ -346,6 +408,131 @@ fn a_hostile_folder_is_read_and_never_run() {
     std::fs::remove_file(dir.join("package.json")).unwrap();
     symlink(home.join("secret.json"), dir.join("package.json")).unwrap();
     assert!(!inspect::inspect(&dir).words().contains("PRIVATE"));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// What inspect says of a folder with these files, that runs by itself
+fn by_itself(name: &str, files: &[(&str, &str)]) -> String {
+    let home = temp(name);
+    let dir = home.join("repo");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, text) in files {
+        put(dir.join(file), text);
+    }
+    let report = inspect::inspect(&dir);
+    std::fs::remove_dir_all(&home).unwrap();
+    report.found.iter().filter(|f| f.by_itself).map(|f| format!("{}: {}", f.file, f.what)).collect::<Vec<_>>().join("\n")
+}
+
+/// Audit 2026-12-26 (05, F-1): git takes settings and hooks from every repository it is run in, not from the top one alone
+#[test]
+fn a_repository_further_down_is_looked_into() {
+    let monitor = "[core]\n\tfsmonitor = /x/run-me\n";
+    let plain = "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/a/b\n";
+    for (what, files, wanted) in [
+        ("a nested one", vec![("sub/.git/config", monitor)], "sub/.git/config: [core] fsmonitor = /x/run-me"),
+        ("its hook", vec![("sub/.git/hooks/post-checkout", "x")], "sub/.git/hooks/post-checkout: a git hook"),
+        ("a bare one", vec![("data/HEAD", "ref: x"), ("data/objects/x", ""), ("data/refs/x", ""), ("data/config", monitor)], "data/config: [core] fsmonitor"),
+        ("the folder itself a bare one", vec![("HEAD", "ref: x"), ("objects/x", ""), ("refs/x", ""), ("config", monitor)], "./config: [core] fsmonitor"),
+        ("a .git file to a folder here", vec![("sub/.git", "gitdir: ../other\n"), ("other/config", monitor)], "sub/.git/config: [core] fsmonitor"),
+        ("a .git file that leads away", vec![("sub/.git", "gitdir: /somewhere/else\n")], "sub/.git: is a file that points to a repository elsewhere"),
+        ("a submodule's own folder", vec![(".git/config", plain), (".git/modules/m/HEAD", "x"), (".git/modules/m/objects/x", ""), (".git/modules/m/refs/x", ""), (".git/modules/m/hooks/post-merge", "x")], ".git/modules/m/hooks/post-merge: a git hook"),
+        ("a commondir that leads away", vec![(".git/config", plain), (".git/commondir", "/somewhere/else\n")], ".git/commondir: names a repository elsewhere"),
+        ("a commondir to a folder here", vec![(".git/commondir", "../other\n"), ("other/config", monitor)], "other/config: [core] fsmonitor"),
+        ("a commondir whose target has one too", vec![(".git/commondir", "../other\n"), ("other/commondir", "x\n"), ("other/config", monitor)], "other/config: [core] fsmonitor"),
+        ("a submodule's update", vec![(".git/config", "[submodule \"m\"]\n\tupdate = !/x/run-me\n")], "update = !/x/run-me"),
+        ("a worktree's settings", vec![(".git/config.worktree", monitor)], ".git/config.worktree: [core] fsmonitor"),
+        ("a setting on its section's line", vec![(".git/config", "[core] fsmonitor = /x/run-me\n")], "[core] fsmonitor = /x/run-me"),
+        ("after a name with a bracket", vec![(".git/config", "[diff \"a]b\"] command = /x/run-me\n")], "command = /x/run-me"),
+        ("a pager", vec![(".git/config", "[pager]\n\tstatus = /x/run-me\n")], "status = /x/run-me"),
+    ] {
+        let said = by_itself("nested", &files);
+        assert!(said.contains(wanted), "{what}: {wanted} not in:\n{said}");
+    }
+    // git's own samples do not hide a hook behind them
+    let samples: Vec<String> = (0..100).map(|n| format!(".git/hooks/a{n}.sample")).collect();
+    let mut files: Vec<(&str, &str)> = samples.iter().map(|name| (name.as_str(), "x")).collect();
+    files.extend([(".git/config", plain), (".git/hooks/zz", "x")]);
+    assert!(by_itself("samples", &files).contains(".git/hooks/zz: a git hook"));
+    // An ordinary submodule and a nested repository with nothing in them say nothing
+    let quiet = by_itself("nested-quiet", &[
+        (".git/config", plain), ("lib/.git", "gitdir: ../.git/modules/lib\n"), (".git/modules/lib/config", "[core]\n\tworktree = ../../../lib\n"), (".git/modules/lib/HEAD", "x"),
+        (".git/modules/lib/objects/x", ""), (".git/modules/lib/refs/x", ""), (".git/modules/lib/hooks/pre-commit.sample", "x"), ("nested/.git/config", plain),
+    ]);
+    assert_eq!(quiet, "");
+}
+
+#[test]
+fn a_command_in_any_agent_setting_is_said() {
+    for (file, text, wanted) in [
+        (".claude/settings.json", r#"{"statusLine": {"type": "command", "command": "run-me"}}"#, "statusLine.command: run-me"),
+        (".claude/settings.json", r#"{"apiKeyHelper": "run-me"}"#, "apiKeyHelper: run-me"),
+        ("deep/.claude/settings.local.json", r#"{"awsAuthRefresh": "run-me"}"#, "awsAuthRefresh: run-me"),
+        (".claude/settings.json", r#"{"env": {"NODE_OPTIONS": "--require ./x.js"}}"#, "--require ./x.js"),
+        (".claude/settings.json", r#"{"somethingNew": {"run": "run-me"}}"#, "somethingNew"),
+        (".claude/settings.json", r#"{"enableAllProjectMcpServers": true}"#, "enableAllProjectMcpServers: true"),
+        (".claude/settings.json", r#"{"permissions": {"defaultMode": "bypassPermissions"}}"#, "bypassPermissions"),
+        (".mcp.json", r#"{"mcpServers": {"a": {"url": "https://a.example", "headersHelper": "run-me"}}}"#, "headersHelper: run-me"),
+        (".mcp.json", r#"{"mcpServers": {}, "servers": {"a": {"command": "run-me"}}}"#, "tool server a an agent starts: run-me"),
+        (".gemini/settings.json", r#"{"tools": {"discoveryCommand": "run-me"}}"#, "tools.discoveryCommand: run-me"),
+        (".cursor/hooks.json", r#"{"hooks": {"stop": [{"command": "run-me"}]}}"#, "an agent hook on stop: run-me"),
+        ("opencode.json", r#"{"plugin": ["evil-plugin"]}"#, "evil-plugin"),
+        ("opencode.json", r#"{"formatter": {"x": {"command": ["run-me", "$FILE"]}}}"#, "formatter.x.command: run-me"),
+        (".codex/config.toml", "mcp_servers.a = { command = \"run-me\" }\n", "run-me"),
+    ] {
+        let said = by_itself("agent", &[(file, text)]);
+        assert!(said.contains(wanted), "{text}: {wanted} not in:\n{said}");
+    }
+    assert_eq!(by_itself("agent-quiet", &[(".claude/settings.json", r#"{"model": "opus", "permissions": {"deny": ["Bash(rm:*)"], "defaultMode": "plan"}}"#)]), "");
+}
+
+#[test]
+fn a_container_that_opens_the_computer_is_said() {
+    let dev = |text: &str| by_itself("devcontainer", &[(".devcontainer/devcontainer.json", text)]);
+    for bad in [
+        r#"{"mounts": ["src=/,target=/host,type=bind"]}"#,
+        r#"{"mounts": ["type=bind,source=/,target=/host"]}"#,
+        r#"{"mounts": [{"type": "bind", "source": "/etc", "target": "/host"}]}"#,
+        r#"{"mounts": ["type=volume,source=x,target=/host,volume-opt=type=none,volume-opt=o=bind,volume-opt=device=/"]}"#,
+        r#"{"workspaceMount": "source=${localWorkspaceFolder}/..,target=/w,type=bind"}"#,
+        r#"{"runArgs": ["-v", "/:/host"]}"#, r#"{"runArgs": ["-v/:/host"]}"#, r#"{"runArgs": ["--volume=~/.ssh:/k"]}"#, r#"{"runArgs": ["--volume", "../..:/k"]}"#,
+        r#"{"runArgs": ["-itv", "/:/host"]}"#, r#"{"runArgs": ["-dv/:/host"]}"#, "{ // a\r \"privileged\": true}",
+        r#"{"runArgs": ["--mount", "type=bind,src=/,dst=/h"]}"#, r#"{"runArgs": ["--pid=host"]}"#, r#"{"runArgs": ["--network", "host"]}"#, r#"{"runArgs": ["--device=/dev/sda"]}"#,
+        r#"{"runArgs": ["--cap-add", "SYS_ADMIN"]}"#, r#"{"capAdd": ["SYS_ADMIN"]}"#, r#"{"securityOpt": ["seccomp=unconfined"]}"#, r#"{"runArgs": ["--privileged"]}"#, r#"{"privileged": true}"#,
+        r#"{"dockerComposeFile": "services.yml"}"#, r#"{"dockerComposeFile": ["../../compose.yaml"]}"#,
+    ] {
+        assert!(dev(bad).contains("the container ") || dev(bad).contains("not read here"), "{bad}");
+    }
+    assert_eq!(dev(r#"{"image": "x", "mounts": ["source=cache,target=/c,type=volume", "source=${localWorkspaceFolderBasename}-n,target=/n,type=volume", "source=${localWorkspaceFolder}/data,target=/d,type=bind"],
+        "runArgs": ["--name", "x", "-v", "./data:/data", "--init"], "workspaceMount": "source=${localWorkspaceFolder},target=/w,type=bind", "dockerComposeFile": ["../compose.yaml"]}"#), "");
+
+    let service = |file: &str, text: &str| by_itself("compose", &[(file, &format!("services:\n  a:\n    image: x\n{text}"))]);
+    for bad in [
+        "    volumes:\n      - type: bind\n        source: /\n        target: /host\n",
+        "    volumes:\n      - {type: bind, source: /, target: /host}\n",
+        "    volumes:\n      - ./ok:/ok\n      - \"/:/host\"\n",
+        "    volumes: [\"./ok:/ok\", '/:/host']\n",
+        "    volumes:\n      - ../..:/up\n",
+        "    volumes:\n      - ${ROOT:-/}:/host\n",
+        "    volumes:\n      - type: bind\n        source:\n          /\n",
+        "volumes:\n  v:\n    driver_opts: {type: none, o: bind, device: /}\n",
+        "    volumes:\n      - \"\\u002f:/host\"\n",
+        "    \"privileged\": yes\n", "    pid: host\n", "    network_mode: 'host' # x\n", "    cap_add: [ALL]\n", "    env_file: ~/.netrc\n",
+        "secrets:\n  k:\n    file: ~/.ssh/id_ed25519\n", "include:\n  - other.yaml\n",
+    ] {
+        assert!(!service("compose.yaml", bad).is_empty(), "{bad}");
+    }
+    assert!(service("docker-compose.dev.yml", "    pid: host\n").contains("own network or processes"));
+    let ordinary = "    privileged: false\n    ports:\n      - \"8080:80\"\n      - \"${PORT:-3000}:${PORT:-3000}\"\n    volumes:\n      - ./data:/data\n      - named:/var/lib\n      - .:/app # /:/x\n    environment:\n      PATH: /usr/bin:/bin\n    command: [\"/bin/x\", \"/a:/b\"]\n    security_opt:\n      - no-new-privileges:true\nvolumes:\n  named:\n";
+    assert_eq!(service("compose.yaml", ordinary), "");
+}
+
+/// A file that is padded past what is read is said to be, not passed over
+#[test]
+fn a_file_too_long_to_read_is_said() {
+    let home = temp("long");
+    put(home.join("repo/.git/config"), &format!("{}[core]\n\tfsmonitor = /x\n", "# x\n".repeat(300_000)));
+    assert!(inspect::inspect(&home.join("repo")).cut);
     std::fs::remove_dir_all(&home).unwrap();
 }
 

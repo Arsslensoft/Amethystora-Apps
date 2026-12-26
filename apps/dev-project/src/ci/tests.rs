@@ -1,3 +1,5 @@
+use std::os::fd::AsRawFd;
+
 use super::*;
 
 fn words(list: &[&str]) -> Vec<String> {
@@ -116,6 +118,10 @@ fn the_sandbox_sees_the_repository_read_only_and_no_engine_socket() {
         cache: Path::new("/var/home/u/.cache/amethystora/dev/ci/ab"),
         state: None,
         secrets: Some(7),
+        resolver: &(
+            "/run/user/1000/amethystora/ci-1/resolv.conf".into(),
+            "/run/systemd/resolve/stub-resolv.conf".into(),
+        ),
         new_session: true,
     });
     let line = args
@@ -131,6 +137,12 @@ fn the_sandbox_sees_the_repository_read_only_and_no_engine_socket() {
         line.contains("--ro-bind-data 7 /run/ci/secrets")
             && line.contains("--clearenv")
             && line.contains("--new-session")
+    );
+    // The run's resolver, not the folder with the socket of this computer's
+    assert!(
+        line.contains("ci-1/resolv.conf /run/systemd/resolve/stub-resolv.conf")
+            && !line.contains("/run/systemd/resolve /run"),
+        "{line}"
     );
     // Or act tells api.nektosact.com its version, the system and the processor
     assert!(
@@ -152,6 +164,7 @@ fn a_real_sandbox_where_one_can_be_made() {
     fs::create_dir_all(&repo).unwrap();
     fs::write(base.join("outside"), "x").unwrap();
     fs::write(base.join("api.sock"), "").unwrap();
+    fs::write(base.join("resolv.conf"), "").unwrap();
     let memory = in_memory(b"A='1'\n").unwrap();
     let args = bwrap(&Sandbox {
         repo: &repo,
@@ -159,10 +172,11 @@ fn a_real_sandbox_where_one_can_be_made() {
         cache: &base,
         state: None,
         secrets: Some(memory.as_raw_fd()),
+        resolver: &(base.join("resolv.conf"), "/run/ci/resolv.conf".into()),
         new_session: false,
     });
     let script = format!(
-        "cat /run/ci/secrets; : >new 2>/dev/null && echo wrote; [ -e {} ] && echo saw; true",
+        "cat /run/ci/secrets; (: >new) 2>/dev/null && echo wrote; [ -e {} ] && echo saw; true",
         base.join("outside").display()
     );
     match Command::new("bwrap")
@@ -173,7 +187,7 @@ fn a_real_sandbox_where_one_can_be_made() {
         Ok(done) if done.status.success() => {
             assert_eq!(String::from_utf8_lossy(&done.stdout), "A='1'\n")
         }
-        _ => eprintln!("bubblewrap cannot make a sandbox here: not tested"),
+        other => eprintln!("bubblewrap cannot make a sandbox here: not tested ({other:?})"),
     }
     fs::remove_dir_all(base).unwrap();
 }

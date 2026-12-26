@@ -161,7 +161,7 @@ pub fn camera_helper(prefix: &str) -> Option<()> {
     unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
     let caps = format!("video/x-raw,format=GRAY8,width={CAMERA_WIDTH},height={CAMERA_HEIGHT},framerate=5/1");
     // Only returns if it could not start
-    let _ = Command::new("gst-launch-1.0")
+    let _ = Command::new("/usr/bin/gst-launch-1.0")
         .args(["-q", "pipewiresrc", &format!("fd={fd}"), "!", "videoconvert", "!", "videoscale", "!", "videorate", "!", &caps, "!", "fdsink", "fd=1"])
         .exec();
     None

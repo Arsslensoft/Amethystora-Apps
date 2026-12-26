@@ -9,7 +9,8 @@ use crate::limits;
 
 /// The eight characters both screens show: SHA-256 over the two public keys (DER SubjectPublicKeyInfo, the
 /// larger first as unsigned byte strings) and, for a protocol 8 peer, the pairing timestamp's decimal digits.
-/// Upper-case hexadecimal.
+/// Upper-case hexadecimal. The phones' protocol: 32 bits, with no commitment to a key before it is shown, so it stops a mistake and
+/// a passive neighbour, not one that takes the connection over and searches for a match (`limits::PAIR_FRESH_SECS`)
 pub fn verification_key(ours: &[u8], theirs: &[u8], timestamp: Option<i64>) -> String {
     let (first, second) = if ours >= theirs { (ours, theirs) } else { (theirs, ours) };
     let mut hash = Sha256::new();

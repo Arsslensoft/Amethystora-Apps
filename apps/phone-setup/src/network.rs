@@ -297,7 +297,7 @@ pub fn hold_port() -> Option<Hold> {
 /// The address this computer reaches the network by, as a route to some far address would use it (nothing is sent: it is the
 /// kernel's routing table that answers)
 pub fn address() -> Option<Ipv4Addr> {
-    let out = Command::new("ip").args(["-j", "-4", "route", "get", "192.0.2.1"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let out = Command::new("/usr/bin/ip").args(["-j", "-4", "route", "get", "192.0.2.1"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     let routes: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
     let address: Ipv4Addr = routes.get(0)?.get("prefsrc")?.as_str()?.parse().ok()?;
     (!address.is_loopback() && !address.is_unspecified()).then_some(address)

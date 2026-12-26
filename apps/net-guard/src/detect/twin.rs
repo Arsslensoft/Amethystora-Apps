@@ -197,6 +197,7 @@ impl Twin {
                 text,
                 allow: allow.clone(),
                 subject: None,
+                about: "",
                 uuid: Some(link.uuid.clone()),
             });
         }

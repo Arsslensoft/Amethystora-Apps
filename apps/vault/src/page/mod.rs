@@ -372,15 +372,12 @@ impl Vault {
         self.toasts.add_toast(toast);
     }
 
-    /// One operation of the service. When it says the vault has closed, the window goes to the closed screen. Only what the service
-    /// counts as use keeps the vault open, so only that moves the window's deadline.
+    /// One operation of the service. When it says the vault has closed, the window goes to the closed screen. Whether it was use,
+    /// which keeps the vault open, is the service's to say (`closes_in`), and asked when the vault was to close.
     pub async fn call(&self, request: Value) -> Result<Answer, Trouble> {
-        let used = rpc::is_use_now(&request, &self.status.borrow());
         let answer = rpc::ask(request).await;
-        match &answer {
-            Err(Trouble::Closed | Trouble::NotSetUp) => self.check(),
-            Ok(_) if used => self.arm_close_check(),
-            _ => {}
+        if let Err(Trouble::Closed | Trouble::NotSetUp) = &answer {
+            self.check();
         }
         answer
     }
@@ -468,9 +465,7 @@ impl Vault {
                 self.reload_current();
             }
             self.open_ids.replace(open_ids);
-            if self.close_check.borrow().is_none() {
-                self.arm_close_check();
-            }
+            self.arm_close_check();
         } else {
             self.leave_open();
             let key = self.methods().join(",");
@@ -497,12 +492,12 @@ impl Vault {
         }
     }
 
-    /// One deadline, a little after the service's idle time, and no timer otherwise: a vault that closes by itself leaves no names on
-    /// the screen for long. Every answer that is use moves it, and nothing else.
+    /// One deadline, a little after the service says it closes, and no timer otherwise: a vault that closes by itself leaves no names on
+    /// the screen for long. One that was used meanwhile says its new time when it is asked then.
     fn arm_close_check(&self) {
-        let minutes = self.status.borrow()["idle_minutes"].as_u64().unwrap_or(15);
+        let seconds = self.status.borrow()["closes_in"].as_u64().and_then(|seconds| u32::try_from(seconds).ok()).unwrap_or(60);
         let weak = self.me.clone();
-        let source = glib::timeout_add_seconds_local_once((minutes as u32 * 60).saturating_add(5), move || {
+        let source = glib::timeout_add_seconds_local_once(seconds.saturating_add(2), move || {
             if let Some(this) = weak.upgrade() {
                 this.close_check.take();
                 if this.is_open() {

@@ -56,6 +56,7 @@ impl Detector for Clock {
             ),
             allow: None,
             subject: None,
+            about: "",
             uuid: None,
         });
     }

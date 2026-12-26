@@ -17,7 +17,9 @@
 //!   rollback ID                  back to the previous files, with no more permissions than it had
 
 use std::io::{Read, Write};
+use std::os::fd::{AsFd, AsRawFd};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -25,6 +27,8 @@ use crate::manifest::{Manifest, shipped_refuses, valid_host, valid_id, valid_per
 use crate::store::{Grant, Store, now};
 use crate::tree::{self, MAX_BYTES, MAX_ENTRIES};
 
+/// How long an archive may take to arrive on standard input
+pub const ARRIVAL: Duration = Duration::from_secs(60);
 const TICKET_LIFE: u64 = 3600;
 /// Longer than the five minutes polkit keeps an approval
 const DEV_HOLD: u64 = 360;
@@ -77,6 +81,44 @@ fn read_manifest(entries: &[tree::Entry], system: bool) -> Result<Manifest, Stri
     Manifest::parse_with(std::str::from_utf8(&entry.data).map_err(|_| "manifest.json is not text")?, system)
 }
 
+/// The archive on standard input, no more of it than one plugin may be
+fn read_archive(input: impl Read) -> Result<Vec<tree::Entry>, String> {
+    // The archive's own headers and padding come on top of its content
+    tree::read_tar(input.take(MAX_BYTES + (MAX_ENTRIES as u64 + 4) * 1024))
+}
+
+/// Standard input, for as long as an archive may take to arrive: what a caller leaves waiting ends by itself
+pub struct Arriving<R> {
+    input: R,
+    until: Instant,
+}
+
+impl<R: Read + AsFd> Arriving<R> {
+    pub fn new(input: R, within: Duration) -> Self {
+        Arriving { input, until: Instant::now() + within }
+    }
+}
+
+impl<R: Read + AsFd> Read for Arriving<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let left = self.until.saturating_duration_since(Instant::now()).as_millis();
+            let mut fd = libc::pollfd { fd: self.input.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: one pollfd, live for the call, of a descriptor this holds
+            match unsafe { libc::poll(&mut fd, 1, left.min(i32::MAX as u128) as i32) } {
+                0 => return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the plugin did not arrive in time")),
+                n if n > 0 => return self.input.read(buffer),
+                _ => {
+                    let error = std::io::Error::last_os_error();
+                    if error.kind() != std::io::ErrorKind::Interrupted {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct Ticket {
     dir: PathBuf,
     id: String,
@@ -115,12 +157,25 @@ impl Ctx {
 
     pub fn run(&self, args: &[String], stdin: impl Read, out: &mut impl Write) -> Result<(), String> {
         let uid = self.uid()?;
-        let rest = &args.get(1..).unwrap_or(&[]);
+        let rest = args.get(1..).unwrap_or(&[]);
+        // The archive first, whole: a caller that sends nothing waits alone, and keeps no verb of any account waiting for the locks
+        let sent = if args.first().is_some_and(|verb| verb == "prepare") { Some(read_archive(stdin)?) } else { None };
+        // And what is said only once the locks are let go: a caller may leave its own pipes full
+        let (mut said, mut warned) = (Vec::new(), None);
+        self.locked(uid, args, rest, sent, &mut said, &mut warned)?;
+        if let Some(why) = warned {
+            eprintln!("amethystora-plugin-root: {why}");
+        }
+        out.write_all(&said).map_err(|e| e.to_string())
+    }
+
+    /// One verb, with both locks held for as long as it runs: it writes to memory alone, never to the caller
+    fn locked(&self, uid: u32, args: &[String], rest: &[String], sent: Option<Vec<tree::Entry>>, out: &mut Vec<u8>, warned: &mut Option<String>) -> Result<(), String> {
         // The quarantine first and the account second, always, so that two verbs cannot wait on each other
         let _quarantine = self.store.lock(&self.store.quarantine())?;
         let _account = self.store.lock(&self.store.account_dir(uid))?;
         let done = match args.first().map(String::as_str) {
-            Some("prepare") => self.prepare(uid, stdin, out),
+            Some("prepare") => self.prepare(uid, sent.unwrap_or_default(), out),
             Some("inspect") => self.inspect(uid, ticket_arg(rest.first())?, out),
             Some("commit") => self.commit(uid, id_arg(rest.first(), false)?, digest_arg(rest.get(1))?, perm_args(rest.get(2..).unwrap_or(&[]))?),
             Some("commit-shipped") => self.commit_shipped(uid, id_arg(rest.first(), true)?),
@@ -144,19 +199,17 @@ impl Ctx {
         // Every account's folder is its own to read and nobody else's, also after a verb that failed, and for folders made before this; what could
         // not be closed is said
         if let Err(why) = self.store.seal_all() {
-            eprintln!("amethystora-plugin-root: {why}");
+            *warned = Some(why);
         }
         done?;
         writeln!(out, "ok").map_err(|e| e.to_string())
     }
 
-    fn prepare(&self, uid: u32, stdin: impl Read, out: &mut impl Write) -> Result<(), String> {
+    fn prepare(&self, uid: u32, entries: Vec<tree::Entry>, out: &mut impl Write) -> Result<(), String> {
         let held = self.tickets(uid);
         if held.len() >= MAX_TICKETS || held.iter().map(|(_, b)| b).sum::<u64>() >= QUOTA {
             return Err("this account has plugins waiting that nobody approved: they are cleared after an hour".into());
         }
-        // The archive's own headers and padding come on top of its content
-        let entries = tree::read_tar(stdin.take(MAX_BYTES + (MAX_ENTRIES as u64 + 4) * 1024))?;
         let manifest = read_manifest(&entries, false)?;
         let digest = tree::digest(&entries);
         let mut random = [0u8; 16];
@@ -640,6 +693,71 @@ mod tests {
         assert!(ctx.store.grants(1000).unwrap().plugins.is_empty());
         assert!(!ctx.store.store_dir(&digest).exists(), "an unreferenced folder is cleared");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_prepare_that_sends_nothing_keeps_nobody_waiting() {
+        let (ctx, dir) = setup("stall");
+        let out = call(&ctx, "prepare", &archive(&manifest_with(r#"{"notify":{"why":"Says"}}"#))).unwrap();
+        call(&ctx, &format!("commit dev.example.t {} notify", field(&out, "digest")), b"").unwrap();
+        let (silent, end) = std::os::unix::net::UnixStream::pair().unwrap();
+        let other = Ctx { store: ctx.store.clone(), uid: Some(1001), approval_off: false };
+        let waiting = std::thread::spawn(move || other.run(&["prepare".into()], silent, &mut Vec::new()));
+        // Long enough for it to be reading
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!waiting.is_finished());
+        let (done, heard) = std::sync::mpsc::channel();
+        let store = ctx.store.clone();
+        std::thread::spawn(move || {
+            let ctx = Ctx { store, uid: Some(1000), approval_off: false };
+            let _ = done.send(call(&ctx, "revoke dev.example.t notify", b"").is_ok());
+        });
+        assert_eq!(heard.recv_timeout(Duration::from_secs(10)), Ok(true), "a revoke waited for another account's prepare");
+        drop(end);
+        assert!(waiting.join().unwrap().is_err(), "an empty archive is no plugin");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review of the audit of 2026-12-26 (N-4): the same through standard output, a pipe that is full and never read
+    #[test]
+    fn a_caller_that_reads_nothing_keeps_nobody_waiting() {
+        struct Full(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+        impl Write for Full {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                let _ = self.0.send(());
+                let _ = self.1.recv();
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (ctx, dir) = setup("full");
+        let sent = archive(&manifest_with(r#"{"notify":{"why":"Says"}}"#));
+        let out = call(&ctx, "prepare", &sent).unwrap();
+        call(&ctx, &format!("commit dev.example.t {} notify", field(&out, "digest")), b"").unwrap();
+        let ((writing, written), (read, reading)) = (std::sync::mpsc::channel(), std::sync::mpsc::channel());
+        let other = Ctx { store: ctx.store.clone(), uid: Some(1001), approval_off: false };
+        let waiting = std::thread::spawn(move || other.run(&["prepare".into()], &sent[..], &mut Full(writing, reading)));
+        written.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (done, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(call(&ctx, "revoke dev.example.t notify", b"").is_ok());
+        });
+        assert_eq!(heard.recv_timeout(Duration::from_secs(10)), Ok(true), "a revoke waited for another account's reader");
+        drop(read);
+        assert!(waiting.join().unwrap().is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_archive_has_a_time_to_arrive() {
+        let (silent, mut end) = std::os::unix::net::UnixStream::pair().unwrap();
+        end.write_all(b"ab").unwrap();
+        let mut arriving = Arriving::new(silent, Duration::from_millis(50));
+        let mut text = [0u8; 8];
+        assert_eq!(arriving.read(&mut text).unwrap(), 2);
+        assert_eq!(arriving.read(&mut text).unwrap_err().kind(), std::io::ErrorKind::TimedOut);
     }
 
     #[test]

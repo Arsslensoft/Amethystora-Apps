@@ -402,6 +402,12 @@ impl Desktop {
                     self.waiting.insert(serial, Waiting::LockedOf(token));
                 }
             }
+            // `LockedHint` is what the session says of itself: logind takes it from any program of the account, so one can clear it
+            // while the screen is locked, and a question is then raised, or a held one goes on, over the lock screen (audit
+            // 2026-12-26, V-5). It gives no answer for the person, and closing does not rest on it alone. Nothing here is stronger:
+            // GNOME Shell's `GetActive` is on the account's own bus, and logind's `Lock` and `Unlock` signals are for programs that
+            // ask for a lock. A lock and an unlock at the screen itself send neither, so waiting for an `Unlock` after a `Lock`
+            // would leave the vault unable to ask once the person is back
             Waiting::LockedOf(token) => {
                 let unlocked = good && {
                     let mut reader = Reader::new(&message.body);

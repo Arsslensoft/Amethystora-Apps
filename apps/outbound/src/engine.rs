@@ -402,6 +402,17 @@ mod tests {
         assert_eq!(e.store.account(1000, 100).records.len(), 1);
     }
 
+    /// Audit 2026-12-26, R-1: a Flatpak app that was blocked gives itself a terminal
+    #[test]
+    fn a_blocked_flatpak_with_a_terminal_is_refused() {
+        let mut e = engine(Mode::Ask, "flatpak-terminal");
+        e.listener(1000, true);
+        e.store.account(1000, 100).set_rule("flatpak:org.example.Chat", "Chat", false);
+        let facts = crate::who::Facts { program: "/app/bin/chat".into(), terminal: true, flatpak: Some("org.example.Chat".into()), ..Default::default() };
+        let who = crate::who::identify(&facts, &crate::desktop::Desktops(Vec::new()));
+        assert_eq!(send(&mut e, Instant::now(), 1, TCP, 1, &who, "a"), vec![Action::Accept { id: 1, mark: Some(BLOCK_MARK) }]);
+    }
+
     #[test]
     fn a_hundred_connections_are_bounded_and_the_rest_pass() {
         let mut e = engine(Mode::Ask, "bound");

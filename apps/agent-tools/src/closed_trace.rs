@@ -1,7 +1,9 @@
 //! What a trace says (`ame security watch-run`): the folder's outside it reached for and which were refused, the
 //! programs it started, what it connected to. The trace is strace's, of a program that may be hostile: every name in
 //! it is bounded and cleaned, and what it chose to print cannot make a line of the trace (strace escapes newlines).
-//! The trace starts with bubblewrap setting the sandbox up, which is not the program's doing and is left out.
+//! Each phase starts with the sandbox being set up, which is not the program's doing and is left out: from the line this program
+//! writes itself (PHASE) to the exec that follows `closed exec`. Nothing the program starts, bubblewrap itself included, is taken
+//! for a part of that (audit 2026-12-26, A-3).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::BufRead;
@@ -15,6 +17,9 @@ use super::clean;
 /// The longest trace line read, the most of each list kept: a program that opens a million files is summed up
 const LINE: usize = 16 << 10;
 const MOST: usize = 200;
+/// Written into the trace by the run, never by strace, each of whose lines begins with a process's number
+pub const PHASE: &str = "--- the sandbox is set up here ---";
+pub const FULL: &str = "--- the trace reached its limit here: the rest was not kept ---";
 
 #[derive(Debug, Default)]
 pub struct Summary {
@@ -132,11 +137,20 @@ struct Read<'a> {
     summary: Summary,
     /// The program has started: what is before is bubblewrap setting the sandbox up
     started: bool,
-    /// Processes seen before it did: bubblewrap's own, whose lines are never the program's
+    /// The process that is `closed exec`, whose next program is the command, whatever that is
+    last: Option<u32>,
+    /// Processes seen before it did: bubblewrap's own, whose lines are never the program's while they live
     theirs: HashSet<u32>,
 }
 
 impl Read<'_> {
+    /// A phase begins: what the one before it left is over
+    fn phase(&mut self) {
+        self.started = false;
+        self.last = None;
+        self.theirs.clear();
+    }
+
     fn path(&mut self, call: &str, args: &str, result: &str) {
         let names = strings(args);
         let Some(first) = names.first() else { return };
@@ -149,15 +163,23 @@ impl Read<'_> {
         let refused = matches!(error, Some("EACCES" | "EPERM" | "EROFS"));
         let shown = clean(&path.to_string_lossy(), 400);
         if path.starts_with(self.project) {
-            if changes && error.is_none() && self.summary.written.len() < MOST {
-                self.summary.written.insert(shown);
+            if changes && error.is_none() {
+                if self.summary.written.len() < MOST {
+                    self.summary.written.insert(shown);
+                } else if !self.summary.written.contains(&shown) {
+                    self.summary.cut = true;
+                }
             }
             return;
         }
         if path.strip_prefix(self.home).is_ok_and(|relative| secret(relative, self.patterns)) {
             let word = if error.is_none() { "read" } else { "hidden from it" };
-            if self.summary.secrets.len() < MOST && self.summary.secrets.get(&shown).copied() != Some("read") {
-                self.summary.secrets.insert(shown, word);
+            if self.summary.secrets.len() < MOST || self.summary.secrets.contains_key(&shown) {
+                if self.summary.secrets.get(&shown).copied() != Some("read") {
+                    self.summary.secrets.insert(shown, word);
+                }
+            } else {
+                self.summary.cut = true;
             }
             return;
         }
@@ -182,17 +204,15 @@ impl Read<'_> {
 
     fn line(&mut self, pid: u32, call: &str, args: &str, result: &str) {
         if matches!(call, "execve" | "execveat") && result.starts_with('0') {
-            let Some(program) = strings(args).into_iter().next() else { return };
-            let ours = matches!(program.as_str(), BWRAP | TOOLS | "/usr/bin/unshare" | "/usr/bin/setpriv");
-            if program == BWRAP && !self.theirs.contains(&pid) {
-                // The next phase's sandbox is set up: its lines are not the program's either
-                if self.started {
-                    self.started = false;
-                }
-            }
+            // Its path, then its words
+            let words = strings(args);
+            let Some(program) = words.first().cloned() else { return };
             if !self.started {
                 self.theirs.insert(pid);
-                if ours {
+                if self.last != Some(pid) && matches!(program.as_str(), BWRAP | TOOLS | "/usr/bin/unshare" | "/usr/bin/setpriv") {
+                    if program == TOOLS && words.get(2..4).is_some_and(|words| words == ["closed", "exec"]) {
+                        self.last = Some(pid);
+                    }
                     return;
                 }
                 self.started = true;
@@ -214,6 +234,10 @@ impl Read<'_> {
             return;
         }
         if self.theirs.contains(&pid) {
+            // Its number can be the program's once it has ended
+            if matches!(call, "exit" | "exit_group") {
+                self.theirs.remove(&pid);
+            }
             return;
         }
         if PATH_CALLS.contains(&call) {
@@ -240,7 +264,7 @@ impl Read<'_> {
 
 /// The summary of a trace read line by line
 pub fn summarize(trace: impl BufRead, home: &Path, project: &Path, patterns: &[String]) -> Summary {
-    let mut read = Read { home, project, patterns, summary: Summary::default(), started: false, theirs: HashSet::new() };
+    let mut read = Read { home, project, patterns, summary: Summary::default(), started: false, last: None, theirs: HashSet::new() };
     let mut unfinished: BTreeMap<u32, String> = BTreeMap::new();
     let mut reader = trace;
     let mut line = Vec::new();
@@ -273,12 +297,23 @@ pub fn summarize(trace: impl BufRead, home: &Path, project: &Path, patterns: &[S
             continue;
         }
         let text = String::from_utf8_lossy(&line);
+        if text.trim_end() == PHASE {
+            read.phase();
+            unfinished.clear();
+            continue;
+        }
+        if text.trim_end() == FULL {
+            read.summary.cut = true;
+            continue;
+        }
         let Some((pid, rest)) = text.trim_end().split_once(char::is_whitespace) else { continue };
         let Ok(pid) = pid.parse::<u32>() else { continue };
         let mut rest = rest.trim_start().to_string();
         if let Some(start) = rest.strip_suffix(" <unfinished ...>") {
             if unfinished.len() < 4096 {
                 unfinished.insert(pid, start.to_string());
+            } else {
+                read.summary.cut = true;
             }
             continue;
         }
@@ -288,11 +323,12 @@ pub fn summarize(trace: impl BufRead, home: &Path, project: &Path, patterns: &[S
             rest = format!("{start}{tail}");
         }
         let Some(open) = rest.find('(') else { continue };
-        let Some(close) = rest.rfind(") = ") else { continue };
+        // strace fills a short call up to a column: `chdir("/x")          = 0`
+        let Some((close, result)) = rest.rmatch_indices(" = ").find_map(|(at, _)| Some((rest[..at].trim_end().strip_suffix(')')?.len(), &rest[at + 3..]))) else { continue };
         if close < open {
             continue;
         }
-        read.line(pid, &rest[..open], &rest[open + 1..close], &rest[close + 4..]);
+        read.line(pid, &rest[..open], &rest[open + 1..close], result);
     }
     read.summary
 }

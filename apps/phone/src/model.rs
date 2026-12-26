@@ -58,8 +58,17 @@ fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
     text.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix))
 }
 
-/// Where a web address starting at the beginning of `rest` ends, in bytes, or None if none starts there
-fn link_len(rest: &str) -> Option<usize> {
+/// What starts at the beginning of a text, in bytes
+enum Start {
+    /// No web address
+    Words,
+    Link(usize),
+    /// An address longer than one may be, to its end: only text, and nothing in it is looked at again
+    TooLong(usize),
+}
+
+/// Each byte is looked at a set number of times, whatever a stranger wrote: a text is drawn on the window's own thread
+fn start_of(rest: &str) -> Start {
     let after = if starts_with_ignore_case(rest, "https://") {
         8
     } else if starts_with_ignore_case(rest, "http://") {
@@ -67,33 +76,30 @@ fn link_len(rest: &str) -> Option<usize> {
     } else if starts_with_ignore_case(rest, "www.") {
         4
     } else {
-        return None;
+        return Start::Words;
     };
+    // A host has to start it, which nothing below takes off again
+    if !rest[after..].chars().next().is_some_and(char::is_alphanumeric) {
+        return Start::Words;
+    }
     // The address runs to the first space or quote or angle bracket
     let mut end = rest.find(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"')).unwrap_or(rest.len());
+    if end > MOST_LINK {
+        return Start::TooLong(end);
+    }
     // ...less the punctuation a sentence puts after it, and a closing bracket nothing in it opened
-    loop {
-        let Some(last) = rest[..end].chars().next_back() else { break };
-        let opener = match last {
-            ')' => Some('('),
-            ']' => Some('['),
-            '}' => Some('{'),
-            _ => None,
-        };
-        let drop = match opener {
-            Some(open) => rest[..end].matches(last).count() > rest[..end].matches(open).count(),
-            None => matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '\u{2026}' | '\u{201D}' | '\u{2019}'),
-        };
-        if !drop {
-            break;
+    let count = |bracket: char| rest[..end].matches(bracket).count();
+    let mut unopened = [(')', '('), (']', '['), ('}', '{')].map(|(close, open)| (close, count(close).saturating_sub(count(open))));
+    while let Some(last) = rest[..end].chars().next_back() {
+        match unopened.iter_mut().find(|(close, _)| *close == last) {
+            Some((_, 0)) => break,
+            Some((_, more)) => *more -= 1,
+            None if matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '\u{2026}' | '\u{201D}' | '\u{2019}') => {}
+            None => break,
         }
         end -= last.len_utf8();
     }
-    // A host has to start it
-    if end <= after || !rest[after..end].chars().next().is_some_and(char::is_alphanumeric) || end > MOST_LINK {
-        return None;
-    }
-    Some(end)
+    Start::Link(end)
 }
 
 /// `text` as words and web addresses (http, https, and www. which is taken as https)
@@ -105,8 +111,14 @@ pub fn segments(text: &str) -> Vec<Segment> {
     while at < text.len() {
         let rest = &text[at..];
         let boundary = previous.is_none_or(|c| !c.is_alphanumeric());
-        let found = boundary.then(|| link_len(rest)).flatten();
-        if let Some(len) = found {
+        let found = if boundary { start_of(rest) } else { Start::Words };
+        if let Start::TooLong(len) = found {
+            plain.push_str(&rest[..len]);
+            previous = rest[..len].chars().next_back();
+            at += len;
+            continue;
+        }
+        if let Start::Link(len) = found {
             if !plain.is_empty() {
                 out.push(Segment::Text(std::mem::take(&mut plain)));
             }
@@ -792,6 +804,21 @@ mod tests {
     fn a_very_long_address_is_only_text() {
         let long = format!("https://example.org/{}", "a".repeat(3000));
         assert!(segments(&long).iter().all(|s| matches!(s, Segment::Text(_))));
+    }
+
+    /// Audit 2026-12-26, P-2: with the brackets counted again for each one taken off, from each place an address may start, this took
+    /// a minute for 13 000 characters, and would take days for these
+    #[test]
+    fn a_text_made_to_be_slow_is_not() {
+        let starts = "(www.a".repeat(60_000);
+        assert_eq!(segments(&format!("{starts}{}", ")".repeat(300_000))).len(), 1);
+        // Each run short enough for a link, with as many brackets as fit
+        let run = format!("www.a{} ", ")".repeat(MOST_LINK - 5));
+        assert_eq!(segments(&run.repeat(200)).len(), 400);
+        // And what is taken off is what it was
+        let shown = |text: &str| segments(text).into_iter().find_map(|s| if let Segment::Link { shown, .. } = s { Some(shown) } else { None });
+        assert_eq!(shown("http://x.example/a_(b)).)],").as_deref(), Some("http://x.example/a_(b)"));
+        assert_eq!(shown("http://x.example/[(a)]]}!").as_deref(), Some("http://x.example/[(a)]"));
     }
 
     #[test]

@@ -11,6 +11,9 @@
 //!    its base image adds can be judged here. Images come from registries.
 //!  - No host path into a container: volumes only, named `act-`, `gcl-` or `gitlab-ci-local-`. No privilege, device, added
 //!    capability, host or other container's namespace, security option or cgroup of the person's choosing.
+//!  - A name of a volume, a container or a network is the repository's own: `.KEY` is put behind it on the way to the engine and
+//!    taken away on the way back, so one repository's runs never see what another's left (act names its tool cache the same in
+//!    all of them).
 //!  - Only containers, commands and networks made through this socket can be worked on. Ports are published on the loopback
 //!    address alone.
 
@@ -121,6 +124,96 @@ fn encode(text: &str) -> String {
             }
         })
         .collect()
+}
+
+/// The engine's name for a name of this run's
+fn keyed(name: &str, key: &str) -> String {
+    if own_name(name) {
+        format!("{name}.{key}")
+    } else {
+        name.to_string()
+    }
+}
+
+/// Puts the repository's key behind every name `judge` let through: these places are all that take one
+pub fn scope(request: &mut Request, plan: &mut Plan, key: &str) {
+    let mut parts: Vec<String> = request.path.split('/').map(str::to_string).collect();
+    if let [_, kind, name, ..] = parts.as_mut_slice()
+        && matches!(kind.as_str(), "containers" | "volumes" | "networks")
+    {
+        *name = keyed(name, key);
+    }
+    request.path = parts.join("/");
+    for (setting, value) in &mut request.query {
+        if setting == "name" {
+            *value = keyed(value, key);
+        }
+    }
+    let (Plan::Body(bytes) | Plan::Create(bytes, _)) = plan else {
+        return;
+    };
+    let Ok(mut body) = serde_json::from_slice::<Value>(bytes) else {
+        return;
+    };
+    let put = |value: Option<&mut Value>| {
+        if let Some(Value::String(name)) = value {
+            *name = keyed(name, key);
+        }
+    };
+    match request.path.as_str() {
+        "/volumes/create" | "/networks/create" => put(body.get_mut("Name")),
+        "/containers/create" => {
+            put(body.pointer_mut("/HostConfig/NetworkMode"));
+            for bind in body
+                .pointer_mut("/HostConfig/Binds")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some((source, rest)) = bind.as_str().and_then(|b| b.split_once(':')) {
+                    *bind = format!("{}:{rest}", keyed(source, key)).into();
+                }
+            }
+            for mount in body
+                .pointer_mut("/HostConfig/Mounts")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                put(mount.get_mut("Source"));
+            }
+            if let Some(networks) = body
+                .pointer_mut("/NetworkingConfig/EndpointsConfig")
+                .and_then(Value::as_object_mut)
+            {
+                *networks = std::mem::take(networks)
+                    .into_iter()
+                    .map(|(name, settings)| (keyed(&name, key), settings))
+                    .collect();
+            }
+        }
+        path if path.starts_with("/networks/") => put(body.get_mut("Container")),
+        _ => return,
+    }
+    *bytes = body.to_string().into_bytes();
+}
+
+/// Whether the engine's answer names what was asked for, so that the key is taken out of it
+fn names_back(request: &Request) -> bool {
+    let parts: Vec<&str> = request.path[1..].split('/').collect();
+    matches!(
+        (request.method.as_str(), parts.as_slice()),
+        (
+            "GET",
+            ["containers", _, "json"] | ["volumes" | "networks", _]
+        ) | ("POST", ["volumes", "create"])
+    )
+}
+
+fn without_key(body: &[u8], key: &str) -> Vec<u8> {
+    String::from_utf8_lossy(body)
+        .replace(&format!(".{key}"), "")
+        .into_bytes()
 }
 
 /// The request's line and headers, ending in the empty line
@@ -1358,7 +1451,15 @@ fn rest(up: &mut UnixStream, first: Vec<u8>, chunked: bool) -> io::Result<Vec<u8
 }
 
 /// Of a list, only what this run made or may have left behind from an earlier one; those are remembered so that they can be removed
-pub fn kept(kind: Kind, body: &[u8], made: &mut Made) -> Result<Vec<u8>, String> {
+pub fn kept(kind: Kind, body: &[u8], made: &mut Made, key: &str) -> Result<Vec<u8>, String> {
+    let suffix = format!(".{key}");
+    // The name as this run knows it, when it is one of this repository's
+    let known = |name: &str| {
+        name.trim_start_matches('/')
+            .strip_suffix(&suffix)
+            .filter(|name| own_name(name))
+            .map(str::to_string)
+    };
     let mut listed: Value = serde_json::from_slice(body).map_err(|_| "not JSON".to_string())?;
     let items = if kind == Kind::Volume {
         &mut listed["Volumes"]
@@ -1371,12 +1472,9 @@ pub fn kept(kind: Kind, body: &[u8], made: &mut Made) -> Result<Vec<u8>, String>
                 let ours = item["Id"]
                     .as_str()
                     .is_some_and(|id| made.containers.contains(id))
-                    || item["Names"].as_array().is_some_and(|n| {
-                        n.iter().any(|n| {
-                            n.as_str()
-                                .is_some_and(|n| own_name(n.trim_start_matches('/')))
-                        })
-                    });
+                    || item["Names"]
+                        .as_array()
+                        .is_some_and(|n| n.iter().any(|n| n.as_str().and_then(known).is_some()));
                 if ours {
                     made.containers
                         .extend(item["Id"].as_str().map(str::to_string));
@@ -1385,14 +1483,13 @@ pub fn kept(kind: Kind, body: &[u8], made: &mut Made) -> Result<Vec<u8>, String>
                             .as_array()
                             .into_iter()
                             .flatten()
-                            .filter_map(|n| n.as_str())
-                            .map(|n| n.trim_start_matches('/').to_string()),
+                            .filter_map(|n| n.as_str().and_then(known)),
                     );
                 }
                 ours
             }
             _ => {
-                let ours = item["Name"].as_str().is_some_and(own_name);
+                let ours = item["Name"].as_str().and_then(known).is_some();
                 if ours && kind == Kind::Network {
                     made.networks
                         .extend(item["Id"].as_str().map(str::to_string));
@@ -1401,19 +1498,22 @@ pub fn kept(kind: Kind, body: &[u8], made: &mut Made) -> Result<Vec<u8>, String>
             }
         });
     }
-    Ok(listed.to_string().into_bytes())
+    Ok(without_key(listed.to_string().as_bytes(), key))
 }
 
 pub struct Filter {
     engine: PathBuf,
+    /// The repository's, behind the names of its volumes, containers and networks
+    key: String,
     pub made: Mutex<Made>,
     open: AtomicUsize,
 }
 
 impl Filter {
-    pub fn new(engine: PathBuf) -> Arc<Filter> {
+    pub fn new(engine: PathBuf, key: String) -> Arc<Filter> {
         Arc::new(Filter {
             engine,
+            key,
             made: Mutex::default(),
             open: AtomicUsize::new(0),
         })
@@ -1483,14 +1583,25 @@ impl Filter {
             Vec::new()
         };
         let plan = judge(&mut request, &body, &self.made());
-        let plan = match plan {
+        let mut plan = match plan {
             Ok(plan) => plan,
             Err(why) => {
                 eprintln!("{why}");
                 return answer(&mut client, "403 Forbidden", &why);
             }
         };
-        if self.send(&request, plan, &mut input, &mut client).is_err() {
+        // What is made is remembered by the name the client gave it
+        let named: Vec<String> = request
+            .query
+            .iter()
+            .filter(|(k, _)| k == "name")
+            .map(|(_, v)| v.clone())
+            .collect();
+        scope(&mut request, &mut plan, &self.key);
+        if self
+            .send(&request, plan, named, &mut input, &mut client)
+            .is_err()
+        {
             let _ = client.shutdown(Shutdown::Both);
         }
     }
@@ -1499,6 +1610,7 @@ impl Filter {
         &self,
         request: &Request,
         plan: Plan,
+        named: Vec<String>,
         input: &mut io::Chain<io::Cursor<Vec<u8>>, UnixStream>,
         client: &mut UnixStream,
     ) -> io::Result<()> {
@@ -1534,13 +1646,7 @@ impl Filter {
                             Kind::Container => {
                                 made.created.insert(id.to_string());
                                 made.containers.insert(id.to_string());
-                                made.containers.extend(
-                                    request
-                                        .query
-                                        .iter()
-                                        .filter(|(k, _)| k == "name")
-                                        .map(|(_, v)| v.clone()),
-                                );
+                                made.containers.extend(named);
                             }
                             Kind::Exec => {
                                 made.execs.insert(id.to_string());
@@ -1557,11 +1663,15 @@ impl Filter {
             Plan::List(kind) => {
                 let body = rest(&mut up, after, chunked)?;
                 let body = if status == 200 {
-                    kept(kind, &body, &mut self.made()).map_err(io::Error::other)?
+                    kept(kind, &body, &mut self.made(), &self.key).map_err(io::Error::other)?
                 } else {
                     body
                 };
                 reply(client, &head, &body)
+            }
+            Plan::Pass | Plan::Body(_) if names_back(request) => {
+                let body = rest(&mut up, after, chunked)?;
+                reply(client, &head, &without_key(&body, &self.key))
             }
             Plan::Stream(_) if status == 101 || status == 200 => {
                 client.write_all(&head)?;

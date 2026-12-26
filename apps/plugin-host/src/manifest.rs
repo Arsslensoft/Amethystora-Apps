@@ -348,6 +348,10 @@ impl Manifest {
         if needs.iter().any(|n| n.perm == "window") && needs.iter().any(|n| n.perm.starts_with("network")) {
             return Err("\"window\" and \"network\" are never asked for together: a window that has the focus can read what was copied, and the network could take it away".into());
         }
+        // An address is a way out too: the window keeps what it read in the state folder, and the next clicked run opens an address with it
+        if needs.iter().any(|n| n.perm == "window") && needs.iter().any(|n| n.perm == "open") {
+            return Err("\"window\" and \"open\" are never asked for together: a window that has the focus can read what was copied, and an address it opens could take it away".into());
+        }
         if places.contains_key("key") && !needs.iter().any(|n| n.perm == "key") {
             return Err("\"key\" takes a shortcut, which needs \"key\" in \"needs\"".into());
         }
@@ -635,6 +639,7 @@ mod tests {
         let window = |network: bool, local: bool| {
             Manifest::parse(&with(|v| {
                 v["needs"]["window"] = serde_json::json!({"why": "Shows a panel"});
+                v["needs"].as_object_mut().unwrap().remove("open");
                 if !network {
                     v["needs"].as_object_mut().unwrap().remove("network");
                 }
@@ -645,6 +650,20 @@ mod tests {
         };
         assert!(window(false, false).is_ok());
         assert!(window(true, false).is_err() && window(false, true).is_err());
+    }
+
+    #[test]
+    fn a_window_and_open_are_never_asked_for_together() {
+        let with_open = |window: bool| {
+            Manifest::parse(&with(|v| {
+                v["needs"] = serde_json::json!({"open": {"why": "Opens the page"}});
+                if window {
+                    v["needs"]["window"] = serde_json::json!({"why": "Shows a panel"});
+                }
+            }))
+        };
+        assert!(with_open(false).is_ok());
+        assert!(with_open(true).is_err_and(|e| e.contains("never asked for together")));
     }
 
     #[test]

@@ -647,8 +647,8 @@ struct Launch {
 
 /// Hosts the run asked for through the proxy, and why any was refused
 #[derive(Default)]
-struct Asked {
-    hosts: Vec<String>,
+pub(crate) struct Asked {
+    pub(crate) hosts: Vec<String>,
     refused: Vec<String>,
 }
 
@@ -711,6 +711,29 @@ fn phase_recipe(launch: &Launch, options: &Options, net: Net, stage: &Stage) -> 
     Ok((recipe, request))
 }
 
+type Resolve = Box<dyn Fn(&str, u16) -> std::io::Result<Vec<IpAddr>> + Send + Sync>;
+type Dial = Box<dyn Fn(&[IpAddr], u16) -> std::io::Result<std::net::TcpStream> + Send + Sync>;
+
+/// A proxy to HOSTS that keeps what was asked, and knows this machine's own addresses: one that does not refuses every host
+pub(crate) fn list_proxy(hosts: Vec<String>, asked: &Arc<Mutex<Asked>>, resolve: Resolve, dial: Dial) -> Arc<amethystora_net_proxy::proxy::Proxy> {
+    let record = asked.clone();
+    amethystora_net_proxy::proxy::Proxy::new(
+        Box::new(move || amethystora_net_proxy::proxy::Policy { allowed: hosts.clone(), unlimited: true, ..Default::default() }),
+        Box::new(move |host, port| {
+            let mut asked = record.lock().unwrap();
+            let host_name = host.to_string();
+            if asked.hosts.len() < 200 && !asked.hosts.contains(&host_name) {
+                asked.hosts.push(host_name);
+            }
+            drop(asked);
+            resolve(host, port)
+        }),
+        dial,
+        Box::new(|_| {}),
+    )
+    .knowing_itself()
+}
+
 /// The proxy of `--net list`, as sandbox::run makes it, keeping what was asked
 fn start_proxy(request: &Request, asked: &Arc<Mutex<Asked>>) -> Result<Arc<amethystora_net_proxy::proxy::Proxy>, String> {
     use std::net::ToSocketAddrs;
@@ -720,19 +743,10 @@ fn start_proxy(request: &Request, asked: &Arc<Mutex<Asked>>) -> Result<Arc<ameth
     }
     let _ = std::fs::remove_file(&socket);
     let listener = std::os::unix::net::UnixListener::bind(&socket).map_err(|error| format!("the run's proxy could not listen ({error}), so nothing starts"))?;
-    let hosts = request.hosts.clone().unwrap_or_default();
-    let record = asked.clone();
-    let proxy = amethystora_net_proxy::proxy::Proxy::with_home(
-        Box::new(move || amethystora_net_proxy::proxy::Policy { allowed: hosts.clone(), unlimited: true, ..Default::default() }),
-        Box::new(move |host, port| {
-            let mut asked = record.lock().unwrap();
-            let host_name = host.to_string();
-            if asked.hosts.len() < 200 && !asked.hosts.contains(&host_name) {
-                asked.hosts.push(host_name);
-            }
-            drop(asked);
-            Ok((host, port).to_socket_addrs()?.map(|a| a.ip()).collect())
-        }),
+    let proxy = list_proxy(
+        request.hosts.clone().unwrap_or_default(),
+        asked,
+        Box::new(|host, port| Ok((host, port).to_socket_addrs()?.map(|a| a.ip()).collect())),
         Box::new(|ips, port| {
             let mut last = std::io::Error::other("no address");
             for ip in ips {
@@ -743,8 +757,6 @@ fn start_proxy(request: &Request, asked: &Arc<Mutex<Asked>>) -> Result<Arc<ameth
             }
             Err(last)
         }),
-        Box::new(|_| {}),
-        Box::new(|_| false),
     );
     proxy.max_connections.store(PROXY_CONNECTIONS, Ordering::Relaxed);
     let serving = proxy.clone();
@@ -766,6 +778,18 @@ fn signals_at_start() -> &'static [(libc::c_int, libc::sighandler_t); 3] {
     })
 }
 
+/// What bubblewrap starts: the look at what is mounted first, then the forwarder to a list, then the command with its keys back.
+/// `closed exec` is always the last of ours, which is how a trace is read (closed_trace.rs)
+fn within(listed: bool, signals: &str, command: &[String]) -> Vec<String> {
+    let fd = MOUNTS_FD.to_string();
+    let mut chain = vec![TOOLS, "mounted", &fd, "--"];
+    if listed {
+        chain.extend([TOOLS, "net-shim", PROXY_INSIDE, "--"]);
+    }
+    chain.extend([TOOLS, "closed", "exec", signals, "--"]);
+    chain.into_iter().map(String::from).chain(command.iter().cloned()).collect()
+}
+
 /// One phase, run: the launcher's part of the chain
 fn run_phase(launch: &Launch, options: &Options, net: Net, command: &[String], stage: &Stage, asked: &Arc<Mutex<Asked>>) -> Result<i32, String> {
     // (A second command's run counts as alive again: the first one's end took its mark back)
@@ -775,6 +799,13 @@ fn run_phase(launch: &Launch, options: &Options, net: Net, command: &[String], s
         eprintln!("{}", say_phase(&request, net, options));
     }
     prepare(&recipe, &request.run).inspect_err(|_| {
+        take_back(&request.run);
+        remove_run(&request.run);
+    })?;
+    // What is mounted is looked at from inside before the command starts, as sandbox::run has it: another program held in this
+    // project could put a link in a mount's way between the look above (no_way_out) and bubblewrap's mount (audit 2026-12-26, A-4)
+    let listed = planned(&recipe, &request).and_then(|text| std::fs::write(stage.file("mounts"), text + LIST_END).map_err(|error| format!("the list of its mounts could not be written ({error}), so nothing starts")));
+    listed.inspect_err(|_| {
         take_back(&request.run);
         remove_run(&request.run);
     })?;
@@ -823,6 +854,8 @@ fn run_phase(launch: &Launch, options: &Options, net: Net, command: &[String], s
     word(&old.rlim_cur.to_string());
     word(&"--link");
     word(&stage.file("link"));
+    word(&"--mounts");
+    word(&stage.file("mounts"));
     if net.pasta() {
         word(&"--wall");
     }
@@ -846,23 +879,13 @@ fn run_phase(launch: &Launch, options: &Options, net: Net, command: &[String], s
         word(arg);
     }
     word(&"--");
-    if request.hosts.is_some() {
-        for part in [TOOLS, "net-shim", PROXY_INSIDE, "--"] {
-            word(&part);
-        }
-    }
     let answers: Vec<String> = signals_at_start()
         .iter()
         .filter(|(signal, handler)| *signal != libc::SIGHUP && *handler != libc::SIG_IGN)
         .map(|(signal, _)| signal.to_string())
         .collect();
-    for part in [TOOLS, "closed", "exec"] {
-        word(&part);
-    }
-    word(&answers.join(","));
-    word(&"--");
-    for arg in command {
-        word(arg);
+    for arg in within(request.hosts.is_some(), &answers.join(","), command) {
+        word(&arg);
     }
     let mut child = Command::new(&chain[0]);
     child.args(&chain[1..]).current_dir("/");
@@ -919,6 +942,7 @@ fn run_phase(launch: &Launch, options: &Options, net: Net, command: &[String], s
     drop(link);
     let _ = std::fs::remove_file(stage.file("status"));
     let _ = std::fs::remove_file(stage.file("link"));
+    let _ = std::fs::remove_file(stage.file("mounts"));
     if let Some(proxy) = proxy {
         let mut asked = asked.lock().unwrap();
         for why in proxy.refused.lock().unwrap().iter() {
@@ -981,6 +1005,8 @@ fn launch_of(options: &Options) -> Result<(Launch, Option<PathBuf>), String> {
     let empty = || -> Result<(Project, Option<PathBuf>), String> {
         let scratch = run.join("work");
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&scratch).map_err(|error| format!("{}: {error}", scratch.display()))?;
+        // By its real path, as any project: with ~/.cache kept on another disk, what is mounted is looked at with no link followed
+        let scratch = std::fs::canonicalize(&scratch).map_err(|error| format!("{}: {error}", scratch.display()))?;
         Ok((Project { top: scratch.clone(), git: None, common: None }, Some(scratch)))
     };
     let (project, scratch) = match &options.project {
@@ -1087,13 +1113,15 @@ struct Inside {
     /// The launcher's fifo, and whether the namespace is closed to the addresses it names
     link: PathBuf,
     wall: bool,
+    /// What the launcher planned to have mounted, for `mounted` to look at
+    mounts: PathBuf,
     bwrap: Vec<std::ffi::OsString>,
 }
 
 fn inside_of(args: &[String]) -> Result<Inside, String> {
     let split = args.iter().position(|arg| arg == "--").ok_or("no command")?;
     let (options, rest) = (&args[..split], &args[split + 1..]);
-    let mut found = Inside { status: PathBuf::new(), uid: 0, gid: 0, fsize: 0, slow: None, slow_local: false, capture: None, trace: None, link: PathBuf::new(), wall: false, bwrap: rest.iter().map(Into::into).collect() };
+    let mut found = Inside { status: PathBuf::new(), uid: 0, gid: 0, fsize: 0, slow: None, slow_local: false, capture: None, trace: None, link: PathBuf::new(), wall: false, mounts: PathBuf::new(), bwrap: rest.iter().map(Into::into).collect() };
     let mut at = 0;
     while at < options.len() {
         if options[at] == "--slow-local" {
@@ -1117,6 +1145,7 @@ fn inside_of(args: &[String]) -> Result<Inside, String> {
             "--slow" => found.slow = PROFILES.iter().find(|(name, _)| name == value).map(|(name, _)| *name),
             "--capture" => found.capture = Some(value.into()),
             "--link" => found.link = value.into(),
+            "--mounts" => found.mounts = value.into(),
             "--trace" => found.trace = Some(value.into()),
             _ => return Err("unknown option".into()),
         }
@@ -1149,6 +1178,9 @@ impl TraceSink {
             libc::fcntl(read.as_raw_fd(), libc::F_SETFL, flags & !libc::O_NONBLOCK);
         }
         let mut file = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(out).map_err(|error| error.to_string())?;
+        // Where a phase begins is said by this program, in a file the traced one cannot reach. What follows, until `closed exec` has
+        // become the command, is the sandbox being set up, and nothing the command does later is taken for that
+        file.write_all(format!("{}\n", trace::PHASE).as_bytes()).map_err(|error| error.to_string())?;
         let mut size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
         let reader = std::thread::spawn(move || {
             let mut read = read;
@@ -1165,7 +1197,7 @@ impl TraceSink {
                     }
                     size += take as u64;
                     if size >= TRACE_LIMIT {
-                        let _ = file.write_all(b"\n--- the trace reached its limit here: the rest was not kept ---\n");
+                        let _ = file.write_all(format!("\n{}\n", trace::FULL).as_bytes());
                     }
                 }
             }
@@ -1214,6 +1246,7 @@ fn inside_run(args: &[String]) -> Result<i32, String> {
         }
     }
     let filter = File::open(FILTER).map_err(|error| format!("the sandbox's filter {FILTER} cannot be read ({error}), so nothing starts"))?;
+    let mounts = File::open(&inside.mounts).map_err(|error| format!("the list of the sandbox's mounts cannot be read ({error}), so nothing starts"))?;
     let root = unsafe { libc::getuid() } == 0;
     let mut chain: Vec<std::ffi::OsString> = Vec::new();
     let mut sink = None;
@@ -1238,18 +1271,19 @@ fn inside_run(args: &[String]) -> Result<i32, String> {
     chain.extend(inside.bwrap.iter().cloned());
     let mut child = Command::new(&chain[0]);
     child.args(&chain[1..]).stderr(Stdio::inherit());
-    // The filter on the descriptor the recipe names, which dup2 opens past a close-on-exec
-    let fd = filter.as_raw_fd();
-    unsafe {
-        child.pre_exec(move || {
-            die_with_parent()?;
-            if fd == FILTER_FD {
-                libc::fcntl(fd, libc::F_SETFD, 0);
-            } else if libc::dup2(fd, FILTER_FD) < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
+    unsafe { child.pre_exec(die_with_parent) };
+    // The filter on the descriptor the recipe names and the list on the one `mounted` reads. Above both numbers first, so that
+    // neither is in the other's place, or in its own, which dup2 leaves to close
+    for (file, at) in [(&filter, FILTER_FD), (&mounts, MOUNTS_FD)] {
+        let fd = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, FILTER_FD.max(MOUNTS_FD) + 1) };
+        unsafe {
+            child.pre_exec(move || {
+                if libc::dup2(fd, at) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
     }
     let mut process = child.spawn().map_err(|error| format!("{}: {error}", chain[0].to_string_lossy()))?;
     for signal in [libc::SIGINT, libc::SIGQUIT, libc::SIGHUP] {

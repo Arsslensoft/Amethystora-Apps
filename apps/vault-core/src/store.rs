@@ -198,6 +198,11 @@ fn entry_key(kind: &str, id: &str) -> String {
     format!("{kind}.{id}")
 }
 
+/// What an item takes of the room for what is listed
+fn listed_len(name: &str, meta: &Value) -> usize {
+    name.len() + json_len(meta)
+}
+
 /// How long a value is as JSON, counted without writing it anywhere: the room checks add this up over every item of an open
 /// vault, and a string made for each would be garbage a service held to a few megabytes cannot afford
 fn json_len(value: &Value) -> usize {
@@ -261,7 +266,12 @@ impl Store {
 
     fn write_index(&self) -> Result<(), Trouble> {
         let plain = Zeroizing::new(serde_json::to_vec(&self.index).map_err(|_| Trouble::Disk)?);
-        write_atomic(&self.folder.join("index"), &seal::seal_item(&self.key, "index", &self.id, &plain)).map_err(|_| Trouble::Disk)
+        let sealed = seal::seal_item(&self.key, "index", &self.id, &plain);
+        // The room checks come long before this: whatever they missed, the index that opens stays rather than one that does not
+        if sealed.len() as u64 > MAX_FILE {
+            return Err(Trouble::Full);
+        }
+        write_atomic(&self.folder.join("index"), &sealed).map_err(|_| Trouble::Disk)
     }
 
     fn item_file(&self, kind: &str, id: &str) -> Result<PathBuf, Trouble> {
@@ -310,33 +320,43 @@ impl Store {
 
     /// Whether one more item of this size still fits
     pub fn has_room(&self, name: &str, meta: &Value) -> bool {
-        let listed: usize = self.index.items.values().map(|entry| entry.name.len() + json_len(&entry.meta)).sum();
-        self.index.items.len() < MAX_ITEMS && listed + name.len() + json_len(meta) <= MAX_LISTED_BYTES
+        self.index.items.len() < MAX_ITEMS && self.listed() + listed_len(name, meta) <= MAX_LISTED_BYTES
     }
 
-    /// Whether a batch fits: the items it makes new, and the names and metas listed after it replaced what it names
-    fn has_room_for(&self, items: &[NewItem<'_>]) -> bool {
-        let size = |name: &str, meta: &Value| name.len() + json_len(meta);
-        let mut count = self.index.items.len();
-        let mut listed: usize = self.index.items.values().map(|entry| size(&entry.name, &entry.meta)).sum();
+    /// What the index lists of all the items
+    fn listed(&self) -> usize {
+        self.index.items.values().map(|entry| listed_len(&entry.name, &entry.meta)).sum()
+    }
+
+    /// How much more the index lists once this item is written so: less than nothing when it shrinks
+    pub fn growth(&self, kind: &str, id: &str, name: &str, meta: &Value) -> isize {
+        let old = self.entry(kind, id).map_or(0, |entry| listed_len(&entry.name, &entry.meta));
+        listed_len(name, meta) as isize - old as isize
+    }
+
+    /// Whether these fit, whoever writes them (kind, id, name and meta): the items they make new, and the names and metas listed once
+    /// they replaced what they name. Past the most, the index would outgrow what opening reads, and the vault never open again. A
+    /// vault that is past it already takes what makes it no larger, so that it can be put right.
+    fn has_room_for<'a>(&self, items: impl Iterator<Item = (&'a str, &'a str, &'a str, &'a Value)>) -> bool {
+        let before = self.listed();
+        let (mut count, mut listed) = (self.index.items.len(), before);
         let mut seen = std::collections::HashSet::new();
-        for item in items {
-            match self.entry(item.kind, item.id) {
-                Some(entry) if seen.insert((item.kind, item.id)) => listed -= size(&entry.name, &entry.meta),
+        for (kind, id, name, meta) in items {
+            match self.entry(kind, id) {
+                Some(entry) if seen.insert((kind, id)) => listed -= listed_len(&entry.name, &entry.meta),
                 Some(_) => {}
-                None if seen.insert((item.kind, item.id)) => count += 1,
+                None if seen.insert((kind, id)) => count += 1,
                 None => {}
             }
-            listed += size(item.name, item.meta);
+            listed += listed_len(name, meta);
         }
-        count <= MAX_ITEMS && listed <= MAX_LISTED_BYTES
+        (count <= MAX_ITEMS || count == self.index.items.len()) && (listed <= MAX_LISTED_BYTES || listed <= before)
     }
 
     /// Writes an item, then the index that knows it
     pub fn put(&mut self, kind: &str, id: &str, name: &str, meta: &Value, approval: Approval, value: &Value) -> Result<Entry, Trouble> {
-        // A new item has to fit, whoever writes it: past the most, the index would outgrow what opening reads, and the vault never
-        // open again
-        if self.entry(kind, id).is_none() && !self.has_room(name, meta) {
+        // One that was there may have grown (audit 2026-12-26, P-4)
+        if !self.has_room_for([(kind, id, name, meta)].into_iter()) {
             return Err(Trouble::Full);
         }
         let entry = self.put_item_file(kind, id, name, meta, approval, value)?;
@@ -352,7 +372,7 @@ impl Store {
     pub fn put_many<'a>(&mut self, items: impl IntoIterator<Item = NewItem<'a>>) -> Result<(), Trouble> {
         let items: Vec<NewItem<'a>> = items.into_iter().collect();
         // The same room check as `put`, for the whole batch, whoever writes it: what it adds, less what it replaces
-        if !self.has_room_for(&items) {
+        if !self.has_room_for(items.iter().map(|item| (item.kind, item.id, item.name, item.meta))) {
             return Err(Trouble::Full);
         }
         let folder = self.folder.join("items");
@@ -693,6 +713,52 @@ mod tests {
         assert!(store.put("k", "b", &"n".repeat(MAX_LISTED_BYTES), &Value::Null, Approval::Never, &json!(1)).is_err());
         assert_eq!(store.put("k", "b", &"n".repeat(MAX_LISTED_BYTES), &Value::Null, Approval::Never, &json!(1)), Err(Trouble::Full));
         assert!(store.put("k", "a", &big, &Value::Null, Approval::Never, &json!(2)).is_ok());
+    }
+
+    /// Audit 2026-12-26, P-4: items that were there and grew went round the most, to an index that opening refuses
+    #[test]
+    fn items_that_grow_never_leave_an_index_that_does_not_open() {
+        let folder = Folder::new("growth");
+        let (mut store, key, id) = new_store(&folder);
+        for at in 0..20 {
+            store.put("k", &at.to_string(), "n", &Value::Null, Approval::Never, &json!(1)).unwrap();
+        }
+        let big = json!({"username": "u".repeat(1024 * 1024)});
+        let mut one_by_one = Vec::new();
+        for at in 0..10 {
+            one_by_one.push(store.put("k", &at.to_string(), "n", &big, Approval::Never, &json!(2)));
+        }
+        assert_eq!(one_by_one.iter().filter(|done| done.is_ok()).count(), 3);
+        assert_eq!(one_by_one[9], Err(Trouble::Full));
+        // As sync writes: refused whole, nothing put in place and nothing left beside it
+        let writer = store.batch_writer();
+        let batch = (10..20).map(|at| writer.write("k", &at.to_string(), "n", &big, Approval::Never, &json!(2)).unwrap()).collect();
+        assert_eq!(store.commit_batch(batch), Err(Trouble::Full));
+        assert_eq!(store.get("k", "15"), Ok(json!(1)));
+        assert!(!fs::read_dir(folder.0.join(&id).join("items")).unwrap().any(|file| file.unwrap().file_name().to_string_lossy().starts_with(".tmp-")));
+        drop(store);
+        assert_eq!(Store::open(&folder.0.join(&id), &id, key.copy()).unwrap().entries().count(), 20);
+    }
+
+    /// One that an earlier version let grow past the most
+    #[test]
+    fn a_vault_past_the_most_opens_and_can_be_put_right() {
+        let folder = Folder::new("past");
+        let (mut store, key, id) = new_store(&folder);
+        let big = json!({"username": "u".repeat(1024 * 1024)});
+        for at in 0..6 {
+            let entry = store.put_item_file("k", &at.to_string(), "n", &big, Approval::Never, &json!(1)).unwrap();
+            store.index.generation = entry.generation;
+            store.index.items.insert(entry_key("k", &at.to_string()), entry);
+        }
+        store.write_index().unwrap();
+        let mut store = Store::open(&folder.0.join(&id), &id, key.copy()).unwrap();
+        assert!(store.room().1 < 0);
+        assert_eq!(store.put("k", "new", "n", &Value::Null, Approval::Never, &json!(1)), Err(Trouble::Full));
+        assert!(store.set_approval("k", "0", Approval::Ask).is_ok());
+        assert!(store.put("k", "1", "n", &Value::Null, Approval::Never, &json!(2)).is_ok());
+        assert_eq!((store.remove("k", "2"), store.remove("k", "3")), (Ok(()), Ok(())));
+        assert!(store.put("k", "new", "n", &Value::Null, Approval::Never, &json!(1)).is_ok());
     }
 
     #[test]

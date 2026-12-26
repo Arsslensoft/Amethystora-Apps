@@ -1,12 +1,15 @@
 //! `ame dev ci`: the repository's own GitHub workflow (`act`) or GitLab pipeline (`gitlab-ci-local`), run in containers on this
 //! computer. The program that reads the repository runs in a sandbox that sees the repository read-only and, instead of the
-//! account's podman socket, the filter of docker.rs. Secrets come from the Vault for one run, into memory inside the sandbox,
+//! account's podman socket, the filter of docker.rs, and a network of its own (network.rs). Secrets come from the Vault for one run, into memory inside the sandbox,
 //! and only to a GitHub workflow.
 
+mod network;
+
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Seek, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -18,6 +21,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+use self::network::{Network, SECRETS_FD};
 use crate::docker::Filter;
 use crate::util::{self, clean, say, tr, trf};
 
@@ -254,12 +258,15 @@ pub struct Sandbox<'a> {
     /// gitlab-ci-local's state, mounted over the repository's .gitlab-ci-local
     pub state: Option<&'a Path>,
     pub secrets: Option<i32>,
+    /// The resolv.conf of the run's network, and where it goes
+    pub resolver: &'a (PathBuf, PathBuf),
     pub new_session: bool,
 }
 
-/// bubblewrap's arguments up to the program: the system read-only, the repository read-only, nothing else of the home
-pub fn bwrap(sandbox: &Sandbox) -> Vec<std::ffi::OsString> {
-    let mut args: Vec<std::ffi::OsString> = Vec::new();
+/// bubblewrap's arguments up to the program: the system read-only, the repository read-only, nothing else of the home. The network
+/// it shares is the run's own: these are only ever run through `Network::command`.
+pub fn bwrap(sandbox: &Sandbox) -> Vec<OsString> {
+    let mut args: Vec<OsString> = Vec::new();
     let mut add = |words: &[&dyn AsRef<std::ffi::OsStr>]| {
         args.extend(words.iter().map(|w| w.as_ref().to_os_string()))
     };
@@ -294,11 +301,12 @@ pub fn bwrap(sandbox: &Sandbox) -> Vec<std::ffi::OsString> {
         &"/var/home/linuxbrew",
         &"/var/home/linuxbrew",
     ]);
-    add(&[
-        &"--ro-bind-try",
-        &"/run/systemd/resolve",
-        &"/run/systemd/resolve",
-    ]);
+    // Not the folder of this computer's resolver: its socket answers whoever reaches it
+    let (file, place) = sandbox.resolver;
+    if let Some(parent) = place.parent().filter(|p| p.starts_with("/run")) {
+        add(&[&"--dir", &parent]);
+    }
+    add(&[&"--ro-bind", &file, &place]);
     add(&[
         &"--proc",
         &"/proc",
@@ -423,14 +431,27 @@ impl Drop for Folder {
     }
 }
 
+/// What a repository's cache, volumes, containers and networks are told apart by
+fn key(repo: &Path) -> String {
+    let digest = Sha256::digest(repo.as_os_str().as_encoded_bytes());
+    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
 /// `ci-filter SOCKET`: the filter alone on a socket of the account's, in front of its podman socket, for the lab's checks
 pub fn filter_alone(args: &[String]) -> Result<(), String> {
     let [socket, engine] = args else {
         return Err("usage: amethystora-dev-project ci-filter SOCKET ENGINE".into());
     };
     let listener = UnixListener::bind(socket).map_err(|e| e.to_string())?;
-    Filter::new(PathBuf::from(engine)).listen(listener);
+    let here = std::env::current_dir().map_err(|e| e.to_string())?;
+    Filter::new(PathBuf::from(engine), key(&here)).listen(listener);
     Ok(())
+}
+
+/// `ci-inside`: network.rs's second step
+pub fn inside() -> Result<(), String> {
+    let args: Vec<OsString> = std::env::args_os().skip(2).collect();
+    std::process::exit(network::inside(&args)?)
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -488,10 +509,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         } else {
             None
         };
-    let memory = match &file {
-        Some(text) => Some(in_memory(text.as_bytes()).map_err(|e| e.to_string())?),
-        None => None,
-    };
 
     let runtime = util::runtime().map_err(|e| e.to_string())?;
     let engine = runtime
@@ -510,13 +527,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
     util::private_folder(&folder.0).map_err(|e| e.to_string())?;
     let socket = folder.0.join("api.sock");
     let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
-    let filter = Filter::new(engine);
+    let key = key(&repo);
+    let filter = Filter::new(engine, key.clone());
     let serving = filter.clone();
     std::thread::spawn(move || serving.listen(listener));
 
     // One cache a repository, so that one project's cannot change what another runs
-    let digest = Sha256::digest(repo.as_os_str().as_encoded_bytes());
-    let key: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
     let cache = util::cache().join("ci").join(key);
     util::private_folder(&cache).map_err(|e| e.to_string())?;
     let state = (!github).then(|| cache.join("state"));
@@ -534,32 +550,45 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
 
+    let network = Network::new(&folder.0, file)?;
     let sandbox = Sandbox {
         repo: &repo,
         socket: &socket,
         cache: &cache,
         state: state.as_deref(),
-        secrets: memory.as_ref().map(AsRawFd::as_raw_fd),
+        secrets: github.then_some(SECRETS_FD),
+        resolver: &network.resolver,
         new_session: can_type(),
     };
-    let mut command = Command::new("bwrap");
-    command.args(bwrap(&sandbox)).arg(&program);
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut arguments = bwrap(&sandbox);
+    arguments.extend([
+        "/usr/bin/env".into(),
+        "--default-signal=INT".into(),
+        program.into(),
+    ]);
+    let mut command = network.command(&[me.into(), "ci-inside".into()], &arguments);
     match &runner {
         Some(runner) => command.args(act_args(runner, workflow, job)),
         None => command.args(gitlab_args(&asked.words)),
     };
-    // Ctrl+C and a closed terminal are the program's to answer (it stops its containers); this one stays to tidy up
+    // Ctrl+C and a closed terminal are the program's to answer (it stops its containers); this one stays to tidy up. What stands
+    // between the two would end at a Ctrl+C and take the program with it, so it is started ignoring that key, and the last step
+    // gives the key back. In a session of its own the program never gets the key, and ending what is between ends it.
+    let answers = !sandbox.new_session;
     // SAFETY: ignoring signals, and putting the defaults back in the child before it runs
     unsafe {
         libc::signal(libc::SIGINT, libc::SIG_IGN);
         libc::signal(libc::SIGHUP, libc::SIG_IGN);
-        command.pre_exec(|| {
-            libc::signal(libc::SIGINT, libc::SIG_DFL);
+        command.pre_exec(move || {
+            if !answers {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+            }
             libc::signal(libc::SIGHUP, libc::SIG_DFL);
             Ok(())
         });
     }
-    let status = command.status();
+    let status = network::spoken(&mut command);
     if !secrets.is_empty() && !filter.sweep() {
         say(&tr(
             "A container of this run could not be removed, so Podman may still hold a secret in its files. Look with: podman ps -a",

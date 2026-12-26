@@ -113,10 +113,10 @@ pub fn address_of(json: &str, iface: &str) -> Option<Link> {
 
 fn link() -> Option<Link> {
     let iface = default_interface(&said(
-        Command::new("ip").args(["-j", "route", "show", "default"]),
+        Command::new("/usr/bin/ip").args(["-j", "route", "show", "default"]),
     )?)?;
     address_of(
-        &said(Command::new("ip").args(["-j", "-4", "addr", "show", "dev", &iface]))?,
+        &said(Command::new("/usr/bin/ip").args(["-j", "-4", "addr", "show", "dev", &iface]))?,
         &iface,
     )
 }
@@ -168,7 +168,7 @@ fn device_path(path: &str) -> bool {
 }
 
 fn busctl() -> Command {
-    let mut command = Command::new("busctl");
+    let mut command = Command::new("/usr/bin/busctl");
     command.args(["--user", "--auto-start=no", "--timeout=5", "--json=short"]);
     command
 }
@@ -509,7 +509,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ]));
         say(&trf("Sent the link to {phone}.", &[("phone", &one.name)]));
     }
-    let _ = Command::new("qrencode")
+    let _ = Command::new("/usr/bin/qrencode")
         .args(["-t", "ANSIUTF8", "-m", "2", "--", &url])
         .stdin(Stdio::null())
         .status();

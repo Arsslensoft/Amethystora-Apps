@@ -2,7 +2,7 @@
 //! and read or keep what the networks looked like. The event loop carries these out; a detector touches nothing else,
 //! which is what lets its rules be tried without a network.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::config::{Config, Key, Mode};
@@ -45,6 +45,8 @@ pub struct Finding {
     pub allow: Option<String>,
     /// What an allowlist's glob may match besides, and nothing else reads: a name that was looked up
     pub subject: Option<String>,
+    /// What a switch that looks at several things saw, so that a flood of one does not hide another
+    pub about: &'static str,
     /// The link it happened on, by its profile's UUID
     pub uuid: Option<String>,
 }
@@ -67,6 +69,9 @@ pub enum Action {
     },
 }
 
+/// The DHCP exchanges of this machine's own remembered for each link
+const ASKED: usize = 16;
+
 pub struct Guard {
     pub config: Config,
     pub store: Store,
@@ -82,6 +87,8 @@ pub struct Guard {
     pub timers: Vec<(Instant, &'static str, u64)>,
     /// The detector being called, which owns the timers it sets
     pub owner: &'static str,
+    /// The numbers of the DHCP exchanges this machine started, newest last, by interface
+    asked: HashMap<u32, VecDeque<u32>>,
     random: Box<dyn FnMut() -> u64>,
 }
 
@@ -112,6 +119,7 @@ impl Guard {
             actions: Vec::new(),
             timers: Vec::new(),
             owner: "",
+            asked: HashMap::new(),
             random: Box::new(os_random),
         }
     }
@@ -133,6 +141,29 @@ impl Guard {
         if self.config.mode(finding.key) != Mode::Off {
             self.found.push(finding);
         }
+    }
+
+    /// This machine asked for an address in the exchange `xid`
+    pub fn ask(&mut self, ifindex: u32, xid: u32) {
+        let asked = self.asked.entry(ifindex).or_default();
+        if asked.contains(&xid) {
+            return;
+        }
+        if asked.len() == ASKED {
+            asked.pop_front();
+        }
+        asked.push_back(xid);
+    }
+
+    /// Nothing is known of what was asked on this interface: it is watched from now on, or gone
+    pub fn ask_afresh(&mut self, ifindex: u32) {
+        self.asked.remove(&ifindex);
+    }
+
+    /// Whether an answer in the exchange `xid` is one to this machine. While none of its questions was heard, as after
+    /// the guard started in the middle of a lease, any may be.
+    pub fn asked(&self, ifindex: u32, xid: u32) -> bool {
+        self.asked.get(&ifindex).is_none_or(|a| a.contains(&xid))
     }
 
     pub fn random(&mut self) -> u64 {
@@ -221,6 +252,7 @@ pub mod tests {
             text: "x".into(),
             allow: None,
             subject: None,
+            about: "",
             uuid: None,
         };
         g.finding(f.clone());

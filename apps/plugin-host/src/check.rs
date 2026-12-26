@@ -77,6 +77,9 @@ pub fn check_as(folder: &Path, system: bool) -> Report {
     if perms.iter().any(|p| p.starts_with("files=")) && perms.iter().any(|p| p.starts_with("network=")) {
         report.warnings.push("it asks for files and for the network together: a person is told it can send those files to that host".into());
     }
+    if perms.iter().any(|p| p.starts_with("files=")) && perms.contains("open") {
+        report.warnings.push("it asks for files and to open addresses together: an address it opens after a click can carry what those files say".into());
+    }
     report.manifest = Some(manifest);
     report
 }
@@ -91,7 +94,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let manifest = r#"{"schema":1,"id":"dev.example.c","name":"C","version":"1.0.0","license":"MIT","command":["./run.sh"],
-            "needs":{"network":[{"host":"a.example.com","why":"x"}],"files":[{"path":"~/Docs","why":"y"}]}}"#;
+            "needs":{"network":[{"host":"a.example.com","why":"x"}],"files":[{"path":"~/Docs","why":"y"}],"open":{"why":"z"}}}"#;
         let entries = [
             Entry { path: "manifest.json".into(), dir: false, exec: false, data: manifest.as_bytes().to_vec() },
             Entry { path: "run.sh".into(), dir: false, exec, data: script.as_bytes().to_vec() },
@@ -107,6 +110,7 @@ mod tests {
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert_eq!(report.warnings.iter().filter(|w| w.contains("finds no bus")).count(), 2);
         assert!(report.warnings.iter().any(|w| w.contains("files and for the network")));
+        assert!(report.warnings.iter().any(|w| w.contains("files and to open")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

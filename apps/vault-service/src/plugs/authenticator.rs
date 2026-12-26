@@ -121,7 +121,6 @@ fn keep(service: &mut Service, uid: u32, vault: &str, account: &Account, approva
     let name = name_of(account);
     let extra = extra_of(&name, &meta, &value);
     service.write_in(uid, vault, KIND_ACCOUNT, &account.id, extra, |store| store.put(KIND_ACCOUNT, &account.id, &name, &meta, approval, &value).map(|_| ())).map_err(Next::trouble)?;
-    service.touch(uid);
     Ok(())
 }
 
@@ -146,7 +145,9 @@ fn add_now(service: &mut Service, uid: u32, target: &str, account: Account, appr
         return Err(Next::refuse(Refusal::TooLarge));
     }
     keep(service, uid, target, &account, approval)?;
-    Ok(Next::Answer(json!({"ok": true, "id": account.id, "vault": target, "added": true})))
+    let answer = Next::Answer(json!({"ok": true, "id": account.id, "vault": target, "added": true}));
+    service.added(uid, &answer);
+    Ok(answer)
 }
 
 /// One account, from a link the window decoded, parsed strictly here, or finished by the add form
@@ -351,7 +352,6 @@ fn merge_now(service: &mut Service, uid: u32, target: &str, import: Imported, dr
     for (kind, id) in &old {
         service.forget_approved(uid, target, kind, id);
     }
-    service.touch(uid);
     give_back();
     Ok(Next::Answer(answer))
 }

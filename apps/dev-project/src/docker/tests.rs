@@ -3,6 +3,8 @@ use std::thread;
 
 use super::*;
 
+const KEY: &str = "0123456789abcdef";
+
 fn request(method: &str, target: &str, body: &str) -> Request {
     let head_text = format!(
         "{method} {target} HTTP/1.1\r\nHost: d\r\nContent-Length: {}\r\n\r\n",
@@ -153,9 +155,11 @@ fn only_this_runs_things() {
         ),
         Ok(Plan::Create(_, Kind::Exec))
     ));
-    let listed = br#"[{"Id":"1","Names":["/my-database"]},{"Id":"2","Names":["/act-CI-1"]}]"#;
-    let shown = String::from_utf8(kept(Kind::Container, listed, &mut made).unwrap()).unwrap();
-    assert!(!shown.contains("my-database") && shown.contains("act-CI-1"));
+    let listed = br#"[{"Id":"1","Names":["/my-database"]},{"Id":"2","Names":["/act-CI-1.0123456789abcdef"]},{"Id":"3","Names":["/act-CI-1.fedcba9876543210"]}]"#;
+    let shown = String::from_utf8(kept(Kind::Container, listed, &mut made, KEY).unwrap()).unwrap();
+    assert!(!shown.contains("my-database") && shown.contains(r#""/act-CI-1""#));
+    // Another repository's, under the same name
+    assert!(!shown.contains(r#""Id":"3""#) && !made.containers.contains("3"));
     assert_eq!(
         judged("DELETE", "/containers/2?force=1", "", &made),
         Ok(Plan::Pass)
@@ -197,7 +201,7 @@ fn end_to_end_against_a_stand_in_engine() {
     std::fs::create_dir_all(&folder).unwrap();
     let engine = UnixListener::bind(folder.join("engine.sock")).unwrap();
     let front = UnixListener::bind(folder.join("api.sock")).unwrap();
-    let filter = Filter::new(folder.join("engine.sock"));
+    let filter = Filter::new(folder.join("engine.sock"), KEY.into());
     let serving = filter.clone();
     thread::spawn(move || serving.listen(front));
     let stand_in = thread::spawn(move || {
@@ -272,10 +276,10 @@ fn what_the_run_made_is_removed_and_nothing_else() {
     std::fs::create_dir_all(&folder).unwrap();
     let engine = UnixListener::bind(folder.join("engine.sock")).unwrap();
     let front = UnixListener::bind(folder.join("api.sock")).unwrap();
-    let filter = Filter::new(folder.join("engine.sock"));
+    let filter = Filter::new(folder.join("engine.sock"), KEY.into());
     let serving = filter.clone();
     thread::spawn(move || serving.listen(front));
-    let listed = r#"[{"Id":"other","Names":["/act-from-an-earlier-run"]}]"#;
+    let listed = r#"[{"Id":"other","Names":["/act-from-an-earlier-run.0123456789abcdef"]}]"#;
     let replies = [
         "HTTP/1.1 201 Created\r\nContent-Length: 13\r\n\r\n{\"Id\":\"c123\"}".to_string(),
         format!(
@@ -599,4 +603,67 @@ fn what_the_clients_of_act_and_gitlab_send_goes_through() {
             panic!("{method} {target}: {why}");
         }
     }
+}
+
+/// What the engine is asked, for a request of a repository's
+fn sent(method: &str, target: &str, body: &str, key: &str) -> (String, String) {
+    let mut made = Made::default();
+    made.containers.insert("act-job".into());
+    let mut asked = request(method, target, body);
+    let mut plan = judge(&mut asked, body.as_bytes(), &made).unwrap();
+    scope(&mut asked, &mut plan, key);
+    let body = match plan {
+        Plan::Body(body) | Plan::Create(body, _) => String::from_utf8(body).unwrap(),
+        _ => String::new(),
+    };
+    let head = String::from_utf8(sent_head(&asked, None)).unwrap();
+    (head.lines().next().unwrap().to_string(), body)
+}
+
+/// act names its tool cache the same in every repository: what one leaves there must not be what another runs, with its secret
+#[test]
+fn two_repositories_never_share_a_name() {
+    let container = r#"{"Image":"node","HostConfig":{"Binds":["act-toolcache:/opt/hostedtoolcache","/unnamed"],"NetworkMode":"act-net",
+        "Mounts":[{"Type":"volume","Source":"act-env","Target":"/var/run/act"}]},"NetworkingConfig":{"EndpointsConfig":{"act-net":{}}}}"#;
+    let requests = [
+        ("POST", "/v1.43/containers/create?name=act-job", container),
+        ("POST", "/volumes/create", r#"{"Name":"act-toolcache"}"#),
+        ("GET", "/volumes/act-toolcache", ""),
+        ("DELETE", "/v1.43/volumes/act-toolcache?force=1", ""),
+        ("POST", "/networks/create", r#"{"Name":"act-net"}"#),
+        ("DELETE", "/networks/act-net", ""),
+        (
+            "POST",
+            "/networks/act-net/connect",
+            r#"{"Container":"act-job"}"#,
+        ),
+        ("GET", "/containers/act-job/json", ""),
+    ];
+    for (method, target, body) in requests {
+        for key in [KEY, "fedcba9876543210"] {
+            let (line, body) = sent(method, target, body, key);
+            let all = format!("{line}\n{body}");
+            for name in ["act-toolcache", "act-env", "act-net", "act-job"] {
+                assert_eq!(
+                    all.matches(name).count(),
+                    all.matches(&format!("{name}.{key}")).count(),
+                    "{all}"
+                );
+            }
+            assert!(all.contains(key), "{all}");
+        }
+    }
+    // A name that holds another repository's key is still this one's
+    let other = r#"{"Name":"act-toolcache.fedcba9876543210"}"#;
+    let (_, body) = sent("POST", "/volumes/create", other, KEY);
+    assert!(
+        body.contains("act-toolcache.fedcba9876543210.0123456789abcdef"),
+        "{body}"
+    );
+    // On the way back the names are the program's own again, and another repository's are not there
+    let listed = br#"{"Volumes":[{"Name":"act-toolcache.0123456789abcdef"},{"Name":"act-toolcache.fedcba9876543210"},{"Name":"act-old"}]}"#;
+    let shown = kept(Kind::Volume, listed, &mut Made::default(), KEY).unwrap();
+    assert_eq!(shown, br#"{"Volumes":[{"Name":"act-toolcache"}]}"#);
+    assert!(names_back(&request("GET", "/volumes/act-toolcache", "")));
+    assert!(names_back(&request("GET", "/containers/abc/json", "")));
 }
