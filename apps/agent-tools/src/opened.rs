@@ -9,8 +9,8 @@
 //!   is refused, since what is checked must be what the site gets
 //! - **Only reads** is a short list of what is let through, not a list of what is refused: GET, HEAD and OPTIONS with nothing in
 //!   them, and git's own fetch. GraphQL asks and changes by the same POST, so it is refused whole
-//! - **A token takes its placeholder's place in a header that carries one** (Authorization, or a name that ends in -key or -token),
-//!   and only where it is the whole value: never in an address, a body or another header, where a site could be made to
+//! - **A token takes its placeholder's place in a header that signs in** (`SIGNS_IN`, a list of names and never a pattern), and only
+//!   where it is the whole value: never in an address, a body or another header, where a site could be made to keep it or
 //!   show it. An answer that holds the token all the same is cut before it is passed on
 //!
 //! HTTP/1.1 alone, one request at a time, which every client falls back to. A connection that turns into another (a
@@ -41,6 +41,23 @@ const LEAF_KEPT: Duration = Duration::from_secs(24 * 3600);
 /// The longest silence of a site's in the middle of an answer. A model that thinks says nothing for minutes
 const SILENCE: Duration = Duration::from_secs(900);
 const HTTP: &[u8] = b"\x08http/1.1";
+
+/// The headers a token is put in: `Authorization`, and those by which a service that people have a token for takes one. By their
+/// whole names: `Idempotency-Key` ends like a key's and is a value the site keeps and shows (audit 2026-12-26, A-1). A service that
+/// needs another is added here, once it is known to read it as a login and nothing else
+const SIGNS_IN: &[&str] = &[
+    "authorization",
+    // Used by many
+    "x-api-key", "api-key", "x-api-token", "x-auth-token", "x-access-token",
+    // GitLab
+    "private-token", "job-token", "deploy-token",
+    // Google, Figma, Azure, RapidAPI
+    "x-goog-api-key", "x-figma-token", "ocp-apim-subscription-key", "x-rapidapi-key",
+    // Cloudflare, Fastly, Vault, CircleCI
+    "x-auth-key", "fastly-key", "x-vault-token", "circle-token",
+    // Datadog, Algolia, Typesense, Shopify, Postmark
+    "dd-api-key", "dd-application-key", "x-algolia-api-key", "x-typesense-api-key", "x-shopify-access-token", "x-postmark-server-token", "x-postmark-account-token",
+];
 
 // --- The launch's own authority ---------------------------------------------------------------------------------------------
 
@@ -382,12 +399,12 @@ fn decoded(query: &str) -> String {
     String::from_utf8_lossy(&out).to_lowercase()
 }
 
-/// A field's value with the token in its placeholder's place, where the field is one that carries a token and the placeholder is
+/// A field's value with the token in its placeholder's place, where the field is one that signs in and the placeholder is
 /// all there is of it
 fn put(name: &str, value: &[u8], stand: &Stand) -> Option<Vec<u8>> {
     let (placeholder, real) = (stand.placeholder.as_bytes(), stand.real.as_bytes());
     let name = name.to_ascii_lowercase();
-    if !(name == "authorization" || name.ends_with("-key") || name.ends_with("-token")) {
+    if !SIGNS_IN.contains(&name.as_str()) {
         return None;
     }
     if value == placeholder {

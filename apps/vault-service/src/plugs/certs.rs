@@ -300,7 +300,6 @@ fn keep_issued(service: &mut Service, uid: u32, profile: &str, title: &str, fiel
     if let Err(trouble) = kept {
         return Next::trouble(trouble);
     }
-    service.touch(uid);
     let mut shown = description.clone();
     shown["profile"] = json!(profile);
     shown["key_type"] = made["type"].clone();

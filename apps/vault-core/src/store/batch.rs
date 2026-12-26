@@ -74,15 +74,19 @@ impl Store {
         BatchWriter { folder: self.folder.join("items"), key: self.key.copy(), generation: self.index.generation + 1 }
     }
 
-    /// How many more entries the index takes, and how many more bytes of names and metas it lists: worked out once, for a slice
-    pub fn room(&self) -> (usize, usize) {
-        let listed: usize = self.index.items.values().map(|entry| entry.name.len() + entry.meta.to_string().len()).sum();
-        (MAX_ITEMS.saturating_sub(self.index.items.len()), MAX_LISTED_BYTES.saturating_sub(listed))
+    /// How many more entries the index takes, and how many more bytes of names and metas it lists (less than none in a vault that is
+    /// past the most): worked out once, for a slice, and what each write takes of it is its `growth`
+    pub fn room(&self) -> (usize, isize) {
+        (MAX_ITEMS.saturating_sub(self.index.items.len()), MAX_LISTED_BYTES as isize - self.listed() as isize)
     }
 
-    /// Puts written items in place: each renamed, the folder flushed once and the index written once. The caller has seen that they
-    /// fit (`room_after`) and that what each was decided from still holds.
+    /// Puts written items in place: each renamed, the folder flushed once and the index written once. All or none, if they do not fit:
+    /// the caller has left out what does not (`room`), and seen that what each was decided from still holds.
     pub fn commit_batch(&mut self, items: Vec<BatchItem>) -> Result<(), Trouble> {
+        if !self.has_room_for(items.iter().map(|item| (item.entry.kind.as_str(), item.entry.id.as_str(), item.entry.name.as_str(), &item.entry.meta))) {
+            items.into_iter().for_each(BatchItem::discard);
+            return Err(Trouble::Full);
+        }
         let mut result = Ok(());
         let mut renamed = Vec::with_capacity(items.len());
         for item in items {

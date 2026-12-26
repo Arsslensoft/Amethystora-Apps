@@ -107,6 +107,7 @@ impl Deauth {
             text,
             allow: Some(link.uuid.clone()),
             subject: None,
+            about: "",
             uuid: Some(link.uuid.clone()),
         });
     }
@@ -149,6 +150,7 @@ impl Deauth {
             ),
             allow: Some(link.uuid.clone()),
             subject: None,
+            about: "",
             uuid: Some(link.uuid.clone()),
         });
     }

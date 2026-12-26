@@ -185,8 +185,6 @@ fn read<T: DeserializeOwned>(service: &mut Service, uid: u32, vault: &str, kind:
     let store = service.store_of(uid, vault).map_err(Next::refuse)?;
     let value = store.get(kind, id).map_err(Next::trouble)?;
     let item = serde_json::from_value(value).map_err(|_| Next::refuse(Refusal::Refused))?;
-    // What was read is the person's use of the vault, as `get` is: only a success counts
-    service.touch(uid);
     Ok(item)
 }
 

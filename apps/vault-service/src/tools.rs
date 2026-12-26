@@ -130,7 +130,7 @@ fn write_private(path: &Path, text: &str) -> Result<(), u8> {
 }
 
 fn user_manager(args: &[&str]) {
-    let _ = Command::new("systemctl").arg("--user").args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    let _ = Command::new("/usr/bin/systemctl").arg("--user").args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
 }
 
 /// `SSH_AUTH_SOCK` for this account's next login, and nothing while it is off. GNOME's own agent sets that variable as its socket starts,
@@ -217,14 +217,24 @@ fn variable_for(name: &str) -> String {
 /// The item a word names among the protected ones: by the name it has, or the path it came from. A copy a command that did not end well left
 /// is only ever named, never found by the path, which belongs to the good one.
 fn find_protected(word: &str) -> Result<Option<Value>, u8> {
-    let items = items_of(KIND)?;
-    let by_name = items.iter().find(|item| item["name"] == json!(word));
-    let by_path = || {
-        let home = home().ok()?;
-        let path = protect::under_home(&home, Path::new(word)).ok()?;
-        items.iter().find(|item| item["meta"]["path"] == json!(path) && item["meta"]["killed"] != json!(true))
-    };
-    Ok(by_name.or_else(by_path).cloned())
+    let path = home().ok().and_then(|home| protect::under_home(&home, Path::new(word)).ok());
+    the_one(items_of(KIND)?, word, path.as_deref())
+}
+
+/// The one item of this name or this path. Any program of the account may add an item, by any name and with any path, while the vault
+/// is open, so two that match are never told apart here: that is refused, as `named` refuses it.
+fn the_one(items: Vec<Value>, word: &str, path: Option<&str>) -> Result<Option<Value>, u8> {
+    let from_there = |item: &Value| path.is_some_and(|path| item["meta"]["path"] == json!(path)) && item["meta"]["killed"] != json!(true);
+    let mut found: Vec<Value> = items.into_iter().filter(|item| item["name"] == json!(word) || from_there(item)).collect();
+    if found.len() > 1 {
+        // Which they are, so that the person knows one of them to be somebody else's
+        for item in &found {
+            let said = |value: &Value| amethystora_vault_service::peer::clean(value.as_str().unwrap_or_default(), 256);
+            eprintln!("{}  {}  {}", said(&item["id"]), said(&item["name"]), said(&item["meta"]["path"]));
+        }
+        return Err(REFUSED);
+    }
+    Ok(found.pop())
 }
 
 /// What `run` says if it never got as far as the command: after that, its exit status is the command's, and a number could mean anything
@@ -1019,7 +1029,7 @@ fn ask_again_shared(args: &Args, closed: bool, asked: &mut u32) -> bool {
         } else {
             args.say("say-shared-refused", "Sealing a protected file again was refused, and what was left of it is only in memory. You will be asked again.")
         };
-        let _ = Command::new("notify-send").args(["--app-name=Amethystora Vault", "--urgency=critical", "--icon=amethystora-vault", "Amethystora Vault"]).arg(body)
+        let _ = Command::new("/usr/bin/notify-send").args(["--app-name=Amethystora Vault", "--urgency=critical", "--icon=amethystora-vault", "Amethystora Vault"]).arg(body)
             .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     }
     if !closed && *asked > 3 {
@@ -1048,7 +1058,11 @@ pub fn protect(args: &Args) -> Result<(), u8> {
         return Err(why(Why::NoSecret));
     }
     // By the path it came from, whatever it is called now: `find_protected` would read the path as typed from the folder this runs in
-    let existing = items_of(KIND)?.into_iter().find(|item| item["meta"]["path"] == json!(path) && item["meta"]["killed"] != json!(true));
+    let mut there = items_of(KIND)?.into_iter().filter(|item| item["meta"]["path"] == json!(path) && item["meta"]["killed"] != json!(true));
+    let existing = there.next();
+    if there.next().is_some() {
+        return Err(REFUSED);
+    }
     // Not while a command is running on it
     let _lock = match &existing {
         Some(item) => Some(lock_item(&id_of(item)?)?),
@@ -1397,6 +1411,28 @@ pub fn helpers(args: &Args) -> Result<(), u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_protected_items_that_match_are_refused() {
+        let item = |id: &str, name: &str, path: &str| json!({"id": id, "name": name, "meta": {"path": path}});
+        let real = item("b", ".aws/credentials", ".aws/credentials");
+        let find = |others: &[Value], word: &str| {
+            let items = others.iter().cloned().chain([real.clone()]).collect();
+            the_one(items, word, Some(".aws/credentials")).map(|found| found.map(|item| item["id"].as_str().unwrap().to_string()))
+        };
+        // Named as it is, by its path, and by both at once
+        assert_eq!(find(&[], ".aws/credentials"), Ok(Some("b".into())));
+        assert_eq!(find(&[], "~/.aws/credentials"), Ok(Some("b".into())));
+        // Planted: the same name, the same path under another name, and a name that is the path as the person types it
+        assert_eq!(find(&[item("a", ".aws/credentials", "elsewhere")], ".aws/credentials"), Err(REFUSED));
+        assert_eq!(find(&[item("a", "other", ".aws/credentials")], "~/.aws/credentials"), Err(REFUSED));
+        assert_eq!(find(&[item("a", "~/.aws/credentials", "elsewhere")], "~/.aws/credentials"), Err(REFUSED));
+        // A copy a command left is only ever named
+        let mut left = item("a", ".aws/credentials (from a command that did not end well)", ".aws/credentials");
+        left["meta"]["killed"] = json!(true);
+        assert_eq!(find(std::slice::from_ref(&left), ".aws/credentials"), Ok(Some("b".into())));
+        assert_eq!(the_one(vec![left], "nothing", None), Ok(None));
+    }
 
     #[test]
     fn a_variable_that_steers_programs_is_refused_whatever_its_name_came_from() {

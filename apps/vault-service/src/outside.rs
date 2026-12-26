@@ -50,6 +50,7 @@ pub mod say {
     pub const CHANGE_ITEM: &str = "A program calling itself $(program) asks to change “$(item)” in Amethystora Vault.";
     pub const REMOVE_ITEM: &str = "A program calling itself $(program) asks to remove “$(item)” from Amethystora Vault.";
     pub const LOOSEN_ITEM: &str = "A program calling itself $(program) asks to change how often “$(item)” asks you in Amethystora Vault.";
+    pub const RENAME_VAULT: &str = "A program calling itself $(program) asks to change the name of the vault “$(item)”.";
     pub const REMOVE_VAULT: &str = "A program calling itself $(program) asks to remove the vault “$(item)” and everything in it.";
     pub const FORGET_ALL: &str = "A program calling itself $(program) asks to remove every vault of this account and everything in them.";
     pub const IDLE_LONGER: &str = "A program calling itself $(program) asks to keep Amethystora Vault open for longer before it closes by itself.";

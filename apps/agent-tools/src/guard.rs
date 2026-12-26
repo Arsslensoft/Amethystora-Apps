@@ -267,8 +267,9 @@ pub struct Keeper {
     home: PathBuf,
     shipped: Vec<String>,
     sites: Mutex<(Instant, Vec<Site>, Vec<String>)>,
-    /// What the person allowed until the launch ends, for a program or for all
-    once: Mutex<Vec<(String, Option<String>)>>,
+    /// What the person allowed until the launch ends, for the very program that asked (its path, and whether the agent could write
+    /// it: a name alone is one that a file of the agent's can have) or for all
+    once: Mutex<Vec<(String, Option<Caller>)>>,
     given: Vec<Given>,
     authority: Option<Authority>,
     blocked: Mutex<BTreeMap<(String, Why), Times>>,
@@ -343,7 +344,7 @@ impl Keeper {
     }
 
     fn said(&self, host: &str, caller: &Caller) -> Say {
-        if self.once.lock().unwrap().iter().any(|(own, by)| own == host && by.as_ref().is_none_or(|by| caller.name() == by)) {
+        if self.once.lock().unwrap().iter().any(|(own, by)| own == host && by.as_ref().is_none_or(|by| caller == by)) {
             return Say::Full;
         }
         match say(&self.sites(), &self.shipped, host, caller) {
@@ -388,7 +389,7 @@ impl Keeper {
             !there
         };
         if new && (why == Why::Program || why == Why::Change || (why == Why::List && port == 443 && valid_host(host))) {
-            self.ask(host, &program, why);
+            self.ask(host, &program, caller, why);
         }
     }
 
@@ -407,7 +408,7 @@ impl Keeper {
     }
 
     /// The question, and what its buttons do. The agent's names are in it, so it says what they are and nothing they could say
-    fn ask(self: &Arc<Self>, host: &str, asker: &str, why: Why) {
+    fn ask(self: &Arc<Self>, host: &str, asker: &str, caller: &Caller, why: Why) {
         if self.sites.lock().unwrap().2.iter().any(|quiet| quiet == host) {
             return;
         }
@@ -418,11 +419,16 @@ impl Keeper {
             }
             asked.0 += 1;
         }
-        let program = if asker.is_empty() { "A program" } else { asker };
+        // A name the agent could have given to a file of its own is said to be that
+        let program = &match (asker, caller.fixed) {
+            ("", _) => "A program".to_string(),
+            (_, true) => asker.to_string(),
+            (_, false) => format!("{asker} (a program the agent could have written)"),
+        };
         let project = self.project.strip_prefix(&self.home).map(|rest| format!("~/{}", rest.display())).unwrap_or_else(|_| self.project.display().to_string());
         let (title, body) = match why {
             Why::Change => (format!("{host} is only read here"), format!("{program} tried to change something there, in {project}. Allow it only if you asked for that.")),
-            Why::Program => (format!("{host} is not for {program} here"), format!("{program} tried to reach it, in {project}. This folder's rule names another program.")),
+            Why::Program => (format!("{host} is not for {} here", if asker.is_empty() { "a program" } else { asker }), format!("{program} tried to reach it, in {project}. This folder's rule names another program.")),
             _ => (format!("Blocked: {host}"), format!("{program} tried to reach it, in {project}. It is not on that folder's list. Allow it only if you know the site.")),
         };
         // Only a folder with a rule has a place to keep an answer in, and only a host that is missing is added to it
@@ -443,7 +449,7 @@ impl Keeper {
                 Ok(())
             })
         };
-        let (keeper, host, by) = (self.clone(), host.to_string(), (why != Why::List && !asker.is_empty()).then(|| asker.to_string()));
+        let (keeper, host, by) = (self.clone(), host.to_string(), (why != Why::List).then(|| caller.clone()));
         let _ = std::thread::Builder::new().spawn(move || {
             let child = {
                 let mut asked = keeper.asked.lock().unwrap();
@@ -461,7 +467,7 @@ impl Keeper {
         });
     }
 
-    fn answered(&self, said: &str, host: &str, by: Option<String>) {
+    fn answered(&self, said: &str, host: &str, by: Option<Caller>) {
         match said {
             "once" => self.once.lock().unwrap().push((host.to_string(), by)),
             "always" | "quiet" => {

@@ -63,7 +63,7 @@ impl Server {
     fn tell(&self, text: &str) {
         eprintln!("amethystora-dev-names: {text}");
         if !self.told.swap(true, Ordering::Relaxed) {
-            let _ = std::process::Command::new("notify-send")
+            let _ = std::process::Command::new("/usr/bin/notify-send")
                 .args(["--app-name=Amethystora", "--", &tr("Local names"), text])
                 .spawn()
                 .map(|mut child| child.wait());

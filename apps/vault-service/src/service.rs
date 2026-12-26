@@ -103,7 +103,13 @@ impl Next {
     pub fn approve_with(action: Action, message: &'static str, item: &str, detail: &str, then: impl FnOnce(&mut Service, &Rc<Peer>) -> Next + 'static) -> Next {
         Next::Approve {
             ask: Ask { action, message, item: item.to_string(), detail: detail.to_string(), program: None },
-            then: Box::new(move |service, peer, yes| if yes { then(service, peer) } else { Next::refuse(Refusal::Refused) }),
+            then: Box::new(move |service, peer, yes| {
+                if !yes {
+                    return Next::refuse(Refusal::Refused);
+                }
+                service.touch(peer.uid, Use::Answered);
+                then(service, peer)
+            }),
         }
     }
 }
@@ -132,6 +138,8 @@ struct Session {
     /// Items of `While open` asked about since opening, with when that yes runs out if it has a window of its own
     approved: HashMap<String, Option<Instant>>,
     last_use: Instant,
+    /// When the person last opened a vault or said yes to a prompt: what goes on under an earlier yes counts from it (`Use::Allowed`)
+    answered: Instant,
     idle: Duration,
     /// The account's `open_when_locked`: its sessions locking leaves this open
     open_when_locked: bool,
@@ -141,6 +149,23 @@ struct Session {
     access: VecDeque<ssh::Access>,
     next_access: u64,
 }
+
+/// What counts as the person's use, and so puts the close off: this list and nothing else. `touch` is private to this file, so an
+/// operation of a plug counts only through the prompt it raises or the yes it goes by, and one that asks nobody never does: a
+/// program could otherwise repeat it and hold a vault open for ever (audits of 2026-12-23, V-3, and of 2026-12-26, V-2)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// They opened a vault that was not open
+    Opened,
+    /// They said yes to a prompt, whatever it was for
+    Answered,
+    /// An item of `While open` they already said yes to was used, by them or by any program: so only for so long after they last
+    /// answered (`allowed_until`). A new item counts the same: it asks nobody, and typing many in is a person at the vault
+    Allowed,
+}
+
+/// How many idle times after the person's last answer the use of what they allowed can hold a vault open, at most
+const ALLOWED_FOR: u32 = 4;
 
 /// How many requests to sign the SSH access page keeps
 pub const MOST_ACCESS: usize = 200;
@@ -213,11 +238,22 @@ impl Service {
         std::mem::take(&mut self.locked)
     }
 
-    /// The person is using the vault: only what succeeded counts, so that asking for what is not there, or being refused, never
-    /// keeps it open
-    pub(crate) fn touch(&mut self, uid: u32) {
+    /// A new item was kept, which asks nobody: use for only so long after the person last answered
+    pub(crate) fn added(&mut self, uid: u32, answer: &Next) {
+        if matches!(answer, Next::Answer(answer) if answer["ok"] == json!(true)) {
+            self.touch(uid, Use::Allowed);
+        }
+    }
+
+    /// The person is using the vault (`Use` says what is): asking for what is not there, or being refused, never keeps it open
+    fn touch(&mut self, uid: u32, what: Use) {
         if let Some(session) = self.sessions.get_mut(&uid) {
-            session.last_use = Instant::now();
+            let now = Instant::now();
+            if what == Use::Allowed {
+                session.last_use = allowed_until(session.last_use, session.answered, session.idle, now);
+            } else {
+                (session.last_use, session.answered) = (now, now);
+            }
         }
     }
 
@@ -488,7 +524,6 @@ impl Service {
             if purpose == BACKGROUND {
                 service.drop_background(uid);
             }
-            service.touch(uid);
             Next::ok()
         })
     }
@@ -509,10 +544,13 @@ impl Service {
             Err(Refusal::NotSetUp) => return Next::Answer(json!({"ok": true, "set_up": false, "tpm": self.chip.present(), "vaults": []})),
             Err(why) => return Next::refuse(why),
         };
-        let open: Vec<&Store> = self.sessions.get(&uid).map(|session| session.vaults.iter().collect()).unwrap_or_default();
+        let session = self.sessions.get(&uid);
+        let open: Vec<&Store> = session.map(|session| session.vaults.iter().collect()).unwrap_or_default();
         Next::Answer(json!({
             "ok": true,
             "set_up": true,
+            // In seconds, for the window to look again then: what counts as use is decided here and nowhere else
+            "closes_in": session.map(|session| (session.last_use + session.idle).saturating_duration_since(Instant::now()).as_secs()),
             "tpm": self.chip.present(),
             "idle_minutes": account.file.idle_minutes,
             "background": account.file.background.is_some(),
@@ -747,12 +785,14 @@ impl Service {
             vaults: Vec::new(),
             approved: HashMap::new(),
             last_use: Instant::now(),
+            answered: Instant::now(),
             idle: Duration::from_secs(u64::from(idle) * 60),
             open_when_locked,
             used: account.as_ref().map_or(0, Account::disk_use),
             access: VecDeque::new(),
             next_access: 1,
         });
+        let was_open = session.vaults.iter().any(|open| open.id() == store.id());
         session.vaults.retain(|open| open.id() != store.id());
         if crate::sync::drop_legacy(&mut store) {
             self.sync.legacy_was_removed(uid);
@@ -761,7 +801,10 @@ impl Service {
             self.sync.opened(uid);
         }
         session.vaults.push(store);
-        session.last_use = Instant::now();
+        // One that was open already is not opened: with a way in that asks nobody, a program could say so again and again
+        if !was_open {
+            self.touch(uid, Use::Opened);
+        }
     }
 
     fn unwatch_if_nothing(&mut self) {
@@ -839,10 +882,7 @@ impl Service {
         let id = slot.id.clone();
         listed.slots.push(slot);
         match account.save() {
-            Ok(()) => {
-                self.touch(uid);
-                Next::Answer(json!({"ok": true, "slot": id}))
-            }
+            Ok(()) => Next::Answer(json!({"ok": true, "slot": id})),
             Err(trouble) => Next::trouble(trouble),
         }
     }
@@ -1003,10 +1043,7 @@ impl Service {
             let Ok(store) = service.open_store(peer.uid, Some(&id)) else { return Next::refuse(Refusal::Closed) };
             store.meta.password = Some(nonce);
             match store.write_meta() {
-                Ok(()) => {
-                    service.touch(peer.uid);
-                    Next::ok()
-                }
+                Ok(()) => Next::ok(),
                 Err(trouble) => Next::trouble(trouble),
             }
         };
@@ -1077,29 +1114,38 @@ impl Service {
 
     // --- Vaults --------------------------------------------------------------------------------------------------------
 
+    /// Asked first: a name is all that tells one vault from another in the question that removes it (audit 2026-12-26, V-4)
     fn rename(&mut self, uid: u32, vault: Option<&str>, name: String) -> Next {
-        let store = match self.open_store(uid, vault) {
-            Ok(store) => store,
+        let (id, old, made) = match self.open_store(uid, vault) {
+            Ok(store) => (store.id().to_string(), store.meta.name.clone(), store.meta.created),
             Err(why) => return Next::refuse(why),
         };
-        store.meta.name = name;
-        // Not the person's use: a name is changed with no question, as often as a program likes, and reads no secret (review of
-        // the audit of 2026-12-23, V-3)
-        match store.write_meta() {
-            Ok(()) => Next::ok(),
-            Err(trouble) => Next::trouble(trouble),
+        if name == old {
+            return Next::ok();
         }
+        Next::approve(Action::Use, say::RENAME_VAULT, &told_apart(&name, &old, made), move |service, peer| {
+            let store = match service.open_store(peer.uid, Some(&id)) {
+                Ok(store) => store,
+                Err(why) => return Next::refuse(why),
+            };
+            store.meta.name = name;
+            match store.write_meta() {
+                Ok(()) => Next::ok(),
+                Err(trouble) => Next::trouble(trouble),
+            }
+        })
     }
 
     /// Removes only the one that is open. The first holds what the desktop relies on, and goes only with `forget-everything`.
     fn remove_this(&mut self, uid: u32, vault: Option<&str>) -> Next {
-        let (id, name, first) = match self.open_store(uid, vault) {
-            Ok(store) => (store.id().to_string(), store.meta.name.clone(), store.meta.first),
+        let (id, name, made, first) = match self.open_store(uid, vault) {
+            Ok(store) => (store.id().to_string(), store.meta.name.clone(), store.meta.created, store.meta.first),
             Err(why) => return Next::refuse(why),
         };
         if first {
             return Next::refuse(Refusal::Refused);
         }
+        let name = told_apart(&name, &name, made);
         Next::approve(Action::Use, say::REMOVE_VAULT, &name, move |service, peer| {
             let uid = peer.uid;
             let Some(session) = service.sessions.get_mut(&uid) else { return Next::refuse(Refusal::Closed) };
@@ -1244,6 +1290,10 @@ impl Service {
                 Approval::Never => false,
             };
         if !ask {
+            // `Never` asks nobody, so using one is nobody's use
+            if approval == Approval::WhileOpen {
+                self.touch(uid, Use::Allowed);
+            }
             return then(self, &vault);
         }
         Next::approve_with(action, message, &name, detail, move |service, peer| {
@@ -1259,8 +1309,6 @@ impl Service {
                 };
                 session.approved.insert(remembered, until);
             }
-            // The person answered: that is use
-            service.touch(peer.uid);
             then(service, &vault)
         })
     }
@@ -1420,14 +1468,7 @@ impl Service {
         let keep = move |service: &mut Service, uid: u32, target: &str, kind: &str, id: &str, name: &str, meta: &Value, value: &Value| -> Next {
             let extra = value.to_string().len() + name.len() + meta.to_string().len();
             match service.write_in(uid, target, kind, id, extra, |store| store.put(kind, id, name, meta, setting, value)) {
-                Ok(entry) => {
-                    // A logo asks nobody and holds no secret: setting or reading one is no more the person's use than reading the
-                    // list is, so that no program keeps a vault from closing with one (audit 2026-12-23, V-3)
-                    if !logo {
-                        service.touch(uid);
-                    }
-                    Next::Answer(json!({"ok": true, "kind": entry.kind, "id": entry.id, "vault": target}))
-                }
+                Ok(entry) => Next::Answer(json!({"ok": true, "kind": entry.kind, "id": entry.id, "vault": target})),
                 Err(trouble) => Next::trouble(trouble),
             }
         };
@@ -1438,7 +1479,13 @@ impl Service {
                 let shown = name.clone();
                 Next::approve(Action::Use, say::LOOSEN_ITEM, &shown, move |service, peer| keep(service, peer.uid, &target, &kind, &id, &name, &meta, &value))
             }
-            None => keep(self, uid, &target, &kind, &id, &name, &meta, &value),
+            None => {
+                let next = keep(self, uid, &target, &kind, &id, &name, &meta, &value);
+                if !logo {
+                    self.added(uid, &next);
+                }
+                next
+            }
             // Changing an item is using it; and lowering how often it asks always asks
             Some(old) => {
                 let force = lowers(old);
@@ -1460,10 +1507,6 @@ impl Service {
         self.with_approval(uid, &kind_there, &id_there, Action::Use, say::USE_ITEM, false, move |service, vault| match service.store_of(uid, vault) {
             Ok(store) => match store.get(&kind, &id) {
                 Ok(value) => {
-                    // Not for a logo, as in `put`
-                    if kind != protocol::KIND_LOGO {
-                        service.touch(uid);
-                    }
                     if kind == KIND_PASSWORD {
                         return Next::Answer(json!({"ok": true, "kind": kind, "id": id, "vault": vault, "value": value, "copy": "secret"}));
                     }
@@ -1521,7 +1564,6 @@ impl Service {
                 if kind == DATA_KEY && id == BACKGROUND {
                     service.drop_background(uid);
                 }
-                service.touch(uid);
                 Next::ok()
             }
             Err(trouble) => Next::trouble(trouble),
@@ -1539,7 +1581,6 @@ impl Service {
         self.with_approval(uid, &kind_there, &id_there, Action::Use, say::LOOSEN_ITEM, true, move |service, vault| match service.write_in(uid, vault, &kind, &id, 0, |store| store.set_approval(&kind, &id, approval)) {
             Ok(()) => {
                 service.forget_approved(uid, vault, &kind, &id);
-                service.touch(uid);
                 Next::ok()
             }
             Err(trouble) => Next::trouble(trouble),
@@ -1593,9 +1634,64 @@ fn counted_from(last_use: Instant, before: Duration, idle: Duration, now: Instan
     }
 }
 
+/// The last use after something they allowed was used at `now`: `now`, but never so late that the vault closes more than
+/// `ALLOWED_FOR` idle times after their last answer
+fn allowed_until(last_use: Instant, answered: Instant, idle: Duration, now: Instant) -> Instant {
+    last_use.max(now.min(answered + idle * (ALLOWED_FOR - 1)))
+}
+
+/// A vault in the question that renames or removes it: when it was made, which nothing changes, then its name, after the one it had
+/// if that is to change. The time is first, so that no name is long enough to
+/// push it out of the prompt
+fn told_apart(name: &str, before: &str, made: u64) -> String {
+    let short = |name: &str| crate::peer::clean(name, 36);
+    // SAFETY: localtime_r writes only into the value given, which this owns
+    let local = unsafe {
+        let made = made as libc::time_t;
+        let mut local: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&raw const made, &raw mut local);
+        local
+    };
+    let made = format!("{:04}-{:02}-{:02} {:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min);
+    if name == before { format!("{made} · {}", short(name)) } else { format!("{made} · {} > {}", short(before), short(name)) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_allowed_puts_the_close_off_for_a_while_and_no_longer() {
+        let idle = Duration::from_secs(15 * 60);
+        let answered = Instant::now();
+        let mut last_use = answered;
+        // Used every ten minutes, as a program that wants the vault open would
+        for minutes in (10..24 * 60).step_by(10) {
+            let now = answered + Duration::from_secs(minutes * 60);
+            if last_use + idle <= now {
+                break;
+            }
+            last_use = allowed_until(last_use, answered, idle, now);
+            assert!(last_use <= now);
+        }
+        assert_eq!(last_use + idle, answered + idle * ALLOWED_FOR);
+        // A person's next answer starts it again, and an old use never moves it back
+        let later = answered + idle * 3;
+        assert_eq!(allowed_until(later, later, idle, later + idle / 2), later + idle / 2);
+        assert_eq!(allowed_until(later, answered, idle, later), later);
+    }
+
+    #[test]
+    fn a_vault_is_told_apart_by_more_than_its_name() {
+        let made = 1_792_741_240;
+        let when = told_apart("Test", "Test", made).split(" · ").next().unwrap().to_string();
+        assert!(when.starts_with("2026-10-2") && when.len() == "2026-10-22 00:00".len(), "{when}");
+        assert_eq!(told_apart("Test", "Test", made), format!("{when} · Test"));
+        assert_eq!(told_apart("Test", "Work", made), format!("{when} · Work > Test"));
+        // What the prompt keeps of it (`desktop.rs`) has all of it, however long the names are
+        let long = told_apart(&"x".repeat(256), &"y".repeat(256), made);
+        assert_eq!(crate::peer::clean(&long, 100), long);
+    }
 
     #[test]
     fn fewer_idle_minutes_never_put_the_close_off() {

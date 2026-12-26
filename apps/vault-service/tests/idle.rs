@@ -38,6 +38,21 @@ fn ask(service: &mut Service, peer: &Rc<Peer>, request: Value) -> Value {
     carry_out(service, peer, next)
 }
 
+/// As `ask`, for what has to go through with no prompt
+fn unasked(service: &mut Service, peer: &Rc<Peer>, request: Value) -> Value {
+    let mut request = request;
+    request["v"] = json!(1);
+    let mut next = service.request(peer, request.to_string().as_bytes());
+    loop {
+        next = match next {
+            Next::Answer(answer) => return answer,
+            Next::Approve { ask, .. } => panic!("{request} asks: {}", ask.message),
+            Next::WhenUnlocked { then } => then(service, peer, true),
+            Next::Work { job, then } | Next::Slow { job, then } => then(service, peer, job()),
+        };
+    }
+}
+
 struct Fixture {
     _folder: Folder,
     service: Service,
@@ -87,8 +102,65 @@ fn only_what_a_person_uses_keeps_it_open() {
     // A feature sealing in the background is not the person
     assert_eq!(ask(&mut service, &peer, json!({"op": "seal", "purpose": "resume", "record": "r", "data": ""}))["ok"], json!(true));
     assert_eq!(service.deadline().unwrap(), start);
-    assert_eq!(ask(&mut service, &peer, json!({"op": "put", "kind": "k", "name": "n", "value": 1}))["ok"], json!(true));
-    assert!(service.deadline().unwrap() > start);
+    // A new item asks nobody, and counts for a while: somebody may be typing them in
+    let kept = ask(&mut service, &peer, json!({"op": "put", "kind": "k", "name": "n", "value": 1}));
+    assert_eq!(kept["ok"], json!(true));
+    let added = service.deadline().unwrap();
+    assert!(added > start);
+    std::thread::sleep(Duration::from_millis(5));
+    // The first time it is read, they say yes to it
+    assert_eq!(ask(&mut service, &peer, json!({"op": "get", "kind": "k", "id": kept["id"]}))["ok"], json!(true));
+    assert!(service.deadline().unwrap() > added);
+}
+
+/// Audit 2026-12-26, V-2: whatever asks nobody, said again and again, does not keep a vault open
+#[test]
+fn nothing_that_asks_nobody_and_adds_nothing_keeps_a_vault_open() {
+    let Fixture { mut service, peer, _folder } = open_vault();
+    assert_eq!(ask(&mut service, &peer, json!({"op": "set-idle", "minutes": 1}))["ok"], json!(true));
+    // A person said yes to these once: an item that never asks, and a way in that asks nobody
+    let never = ask(&mut service, &peer, json!({"op": "put", "kind": "k", "name": "never", "value": 1, "approval": "never"}));
+    let key = ask(&mut service, &peer, json!({"op": "key-new", "name": "key", "key_kind": "ssh"}));
+    assert_eq!((never["ok"].clone(), key["ok"].clone()), (json!(true), json!(true)), "{never} {key}");
+    assert_eq!(ask(&mut service, &peer, json!({"op": "add-slot", "kind": "no-prompt"}))["ok"], json!(true));
+    let start = service.deadline().unwrap();
+    for request in [
+        json!({"op": "get", "kind": "k", "id": never["id"]}),
+        json!({"op": "key-public", "id": key["id"]}),
+        json!({"op": "unlock", "method": "no-prompt"}),
+    ] {
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(unasked(&mut service, &peer, request.clone())["ok"], json!(true), "{request}");
+        assert_eq!(service.deadline().unwrap(), start, "{request}");
+    }
+    // What the window goes by to look again
+    assert!(unasked(&mut service, &peer, json!({"op": "status"}))["closes_in"].as_u64().is_some_and(|seconds| (50..60).contains(&seconds)));
+    service.tick(start);
+    assert!(!service.is_open(1000));
+}
+
+/// Audit 2026-12-26, V-4: the question that removes a vault says when it was made, and its name changes only with a yes
+#[test]
+fn the_question_that_removes_a_vault_says_what_a_program_cannot_change() {
+    let Fixture { mut service, peer, _folder } = open_vault();
+    let second = ask(&mut service, &peer, json!({"op": "new", "name": "Work", "hidden": false, "secret": b64("another password")}));
+    assert_eq!(ask(&mut service, &peer, json!({"op": "confirm", "recovery": b64(second["recovery"].as_str().unwrap())}))["ok"], json!(true));
+    let shown = |service: &mut Service| match service.request(&peer, json!({"v": 1, "op": "remove-this"}).to_string().as_bytes()) {
+        Next::Approve { ask, .. } => ask.item,
+        _ => panic!("removing a vault asks"),
+    };
+    let first = shown(&mut service);
+    let (made, name) = first.split_once(" · ").unwrap();
+    assert!(made.len() == "2026-12-26 10:00".len() && name == "Work", "{first}");
+    for name in ["Other", "Test"] {
+        assert_eq!(ask(&mut service, &peer, json!({"op": "rename", "name": name}))["ok"], json!(true));
+    }
+    assert_eq!(shown(&mut service), format!("{made} · Test"));
+    // No name changes without a yes, which shows the one it had
+    let Next::Approve { ask: asked, then } = service.request(&peer, json!({"v": 1, "op": "rename", "name": "Work"}).to_string().as_bytes()) else { panic!("a new name asks") };
+    assert_eq!(asked.item, format!("{made} · Test > Work"));
+    then(&mut service, &peer, false);
+    assert_eq!(shown(&mut service), format!("{made} · Test"));
 }
 
 #[test]
@@ -138,8 +210,9 @@ fn what_fails_keeps_nothing_open() {
         assert_ne!(ask(&mut service, &peer, request.clone())["ok"], json!(true), "{request}");
         assert_eq!(service.deadline().unwrap(), start, "{request}");
     }
-    // What succeeded is use
-    assert_eq!(ask(&mut service, &peer, json!({"op": "put", "kind": "k", "name": "n", "value": 1}))["ok"], json!(true));
+    // A yes is use
+    let kept = ask(&mut service, &peer, json!({"op": "put", "kind": "k", "name": "n", "value": 1}));
+    assert_eq!(ask(&mut service, &peer, json!({"op": "remove", "kind": "k", "id": kept["id"]}))["ok"], json!(true));
     assert!(service.deadline().unwrap() > start);
 }
 
@@ -184,16 +257,21 @@ fn a_logo_does_not_keep_a_vault_open() {
 /// read no secret, so a program that does either again and again does not keep the vault from closing. A lower idle time is a
 /// change, and the minutes then run from it
 #[test]
-fn setting_the_same_idle_time_or_a_name_does_not_keep_a_vault_open() {
+fn setting_the_same_idle_time_or_name_does_not_keep_a_vault_open() {
     let Fixture { mut service, peer, _folder } = open_vault();
     assert_eq!(ask(&mut service, &peer, json!({"op": "set-idle", "minutes": 2}))["ok"], json!(true));
-    let start = service.deadline().unwrap();
+    let mut start = service.deadline().unwrap();
     for name in ["Mine", "Ours", "Mine"] {
         std::thread::sleep(Duration::from_millis(5));
         assert_eq!(ask(&mut service, &peer, json!({"op": "set-idle", "minutes": 2}))["ok"], json!(true));
         assert_eq!(service.deadline().unwrap(), start, "the same minutes again");
         assert_eq!(ask(&mut service, &peer, json!({"op": "rename", "name": name}))["ok"], json!(true));
-        assert_eq!(service.deadline().unwrap(), start, "a name changed to {name}");
+        // A new name is asked about, and a yes is use
+        assert!(service.deadline().unwrap() > start, "a name changed to {name}");
+        start = service.deadline().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(ask(&mut service, &peer, json!({"op": "rename", "name": name}))["ok"], json!(true));
+        assert_eq!(service.deadline().unwrap(), start, "the same name again");
     }
     let status = ask(&mut service, &peer, json!({"op": "status"}));
     assert_eq!((status["idle_minutes"].clone(), status["vaults"][0]["name"].clone()), (json!(2), json!("Mine")), "{status}");

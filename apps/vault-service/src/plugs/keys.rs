@@ -82,8 +82,9 @@ fn keep(service: &mut Service, uid: u32, keeping: &Keeping, made: &Value) -> Nex
     let extra = extra_of(&keeping.name, &meta, &value);
     match service.write_in(uid, &keeping.target, KIND_KEY, &id, extra, |store| store.put(KIND_KEY, &id, &keeping.name, &meta, keeping.approval, &value)) {
         Ok(_) => {
-            service.touch(uid);
-            Next::Answer(json!({"ok": true, "id": id, "vault": keeping.target, "type": key_type, "public": made["public"]}))
+            let answer = Next::Answer(json!({"ok": true, "id": id, "vault": keeping.target, "type": key_type, "public": made["public"]}));
+            service.added(uid, &answer);
+            answer
         }
         // The vault closed while the job ran
         Err(Trouble::NotFound) => Next::refuse(Refusal::Closed),
@@ -245,10 +246,7 @@ pub fn ssh_trust(service: &mut Service, peer: &Rc<Peer>, body: &Value) -> Result
     }
     let shown = crate::peer::shown(&chain);
     Ok(Next::approve_with(Action::Use, say::TRUST_PROGRAM, &name, &shown, move |service, peer| match service.change_trust(peer.uid, &vault, &id, &chain, true) {
-        Ok(()) => {
-            service.touch(peer.uid);
-            Next::ok()
-        }
+        Ok(()) => Next::ok(),
         Err(trouble) => Next::trouble(trouble),
     }))
 }

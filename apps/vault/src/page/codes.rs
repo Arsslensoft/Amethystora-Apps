@@ -442,7 +442,7 @@ async fn file_text(path: std::path::PathBuf) -> Option<(Zeroizing<String>, bool)
     if is_pdf {
         let path = path.to_string_lossy().into_owned();
         let options = process::Options { timeout: PDF_PATIENCE, ..process::Options::default() };
-        let output = process::run_with("pdftotext", &["-layout", "-q", "-l", "30", &path, "-"], options).await;
+        let output = process::run_with("/usr/bin/pdftotext", &["-layout", "-q", "-l", "30", &path, "-"], options).await;
         return output.ok().then(|| (Zeroizing::new(output.stdout), true));
     }
     gio::spawn_blocking(move || {

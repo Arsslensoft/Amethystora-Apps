@@ -10,6 +10,8 @@ use crate::parse::Mac;
 pub const ARP: u16 = 0x0806;
 pub const IPV4: u16 = 0x0800;
 pub const IPV6: u16 = 0x86dd;
+/// Every protocol: the kernel shows what this machine sends to a socket of no other kind
+const ALL: u16 = 0x0003;
 
 // Classic BPF: what each instruction does
 const LD_H_ABS: u16 = 0x28;
@@ -21,6 +23,10 @@ const JEQ: u16 = 0x15;
 const JGT: u16 = 0x25;
 const JSET: u16 = 0x45;
 const RET: u16 = 0x06;
+
+/// Where a filter finds a packet's type (SKF_AD_OFF + SKF_AD_PKTTYPE), and the type of one this machine sends
+const PKTTYPE: u32 = (-0x1000i32 + 4) as u32;
+const OUTGOING: u8 = 4;
 
 /// How much of a frame is taken: any of these messages fits an Ethernet frame
 const SNAP: u32 = 2048;
@@ -138,6 +144,24 @@ pub fn ipv4_filter() -> Vec<libc::sock_filter> {
     p.finish()
 }
 
+/// What this machine asks its address servers: UDP from the DHCP client's port, going out. Everything else is left at
+/// the first instruction, since every frame of the link passes here.
+pub fn asked_filter() -> Vec<libc::sock_filter> {
+    let mut p = Program::new();
+    p.load(LD_B_ABS, PKTTYPE);
+    p.when(JEQ, u32::from(OUTGOING), Target::Next, Target::Drop);
+    p.load(LD_H_ABS, 12);
+    p.when(JEQ, u32::from(IPV4), Target::Next, Target::Drop);
+    p.load(LD_B_ABS, 23);
+    p.when(JEQ, 17, Target::Next, Target::Drop);
+    p.load(LD_H_ABS, 20);
+    p.when(JSET, 0x1fff, Target::Drop, Target::Next);
+    p.load(LDX_MSH, 14);
+    p.load(LD_H_IND, 14);
+    p.when(JEQ, 68, Target::Accept, Target::Drop);
+    p.finish()
+}
+
 /// IPv6: router and neighbour messages, DHCPv6 and name-service answers, and whatever has an extension header in front,
 /// which the parser walks as the kernel does. A message behind one is as good to the kernel as one without.
 pub fn ipv6_filter() -> Vec<libc::sock_filter> {
@@ -221,6 +245,15 @@ impl Socket {
             IPV4 => ipv4_filter(),
             _ => ipv6_filter(),
         };
+        Self::filtered(ifindex, protocol, filter)
+    }
+
+    /// The one that takes what this machine asks its address servers (`recv_asked`)
+    pub fn open_asked(ifindex: u32) -> io::Result<Socket> {
+        Self::filtered(ifindex, ALL, asked_filter())
+    }
+
+    fn filtered(ifindex: u32, protocol: u16, filter: Vec<libc::sock_filter>) -> io::Result<Socket> {
         // SAFETY: a new descriptor of protocol 0, which takes nothing until it is bound
         let fd = unsafe {
             OwnedFd::from_raw_fd(check(libc::socket(
@@ -262,34 +295,54 @@ impl Socket {
     /// A frame that came in, or `None` when there is none. What this machine sent is left out.
     pub fn recv(&self, buf: &mut [u8]) -> io::Result<Option<usize>> {
         loop {
-            // SAFETY: the buffer and the address are our own, with their sizes
-            let (n, addr) = unsafe {
-                let mut addr: libc::sockaddr_ll = std::mem::zeroed();
-                let mut len = size_of_val(&addr) as libc::socklen_t;
-                let n = libc::recvfrom(
-                    self.fd.as_raw_fd(),
-                    buf.as_mut_ptr().cast(),
-                    buf.len(),
-                    libc::MSG_DONTWAIT,
-                    (&raw mut addr).cast(),
-                    &mut len,
-                );
-                (n, addr)
-            };
-            if n < 0 {
-                let err = io::Error::last_os_error();
-                return match err.raw_os_error() {
-                    Some(libc::EAGAIN | libc::EINTR) => Ok(None),
-                    // The link went down: the socket goes with it
-                    Some(libc::ENETDOWN | libc::ENODEV) => Ok(None),
-                    _ => Err(err),
-                };
-            }
-            // PACKET_OUTGOING
-            if addr.sll_pkttype != 4 {
-                return Ok(Some(n as usize));
+            match self.recv_any(buf) {
+                Ok((_, OUTGOING)) => {}
+                Ok((n, _)) => return Ok(Some(n)),
+                Err(err) => {
+                    return match err.raw_os_error() {
+                        Some(libc::EAGAIN | libc::EINTR) => Ok(None),
+                        // The link went down: the socket goes with it
+                        Some(libc::ENETDOWN | libc::ENODEV) => Ok(None),
+                        _ => Err(err),
+                    };
+                }
             }
         }
+    }
+
+    /// A frame this machine sent, or `None` when there is none
+    pub fn recv_asked(&self, buf: &mut [u8]) -> Option<usize> {
+        // A link that went down and up is said once, before the frames that came after it
+        for _ in 0..4 {
+            match self.recv_any(buf) {
+                Ok((n, _)) => return Some(n),
+                Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => return None,
+                Err(_) => {}
+            }
+        }
+        None
+    }
+
+    /// A frame's length and its packet type
+    fn recv_any(&self, buf: &mut [u8]) -> io::Result<(usize, u8)> {
+        // SAFETY: the buffer and the address are our own, with their sizes
+        let (n, addr) = unsafe {
+            let mut addr: libc::sockaddr_ll = std::mem::zeroed();
+            let mut len = size_of_val(&addr) as libc::socklen_t;
+            let n = libc::recvfrom(
+                self.fd.as_raw_fd(),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                libc::MSG_DONTWAIT,
+                (&raw mut addr).cast(),
+                &mut len,
+            );
+            (n, addr)
+        };
+        if n < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok((n as usize, addr.sll_pkttype))
     }
 
     /// Sends a frame built in full
@@ -322,6 +375,10 @@ mod tests {
 
     /// Enough of the classic BPF machine to run the filters on a frame
     fn run(code: &[libc::sock_filter], f: &[u8]) -> u32 {
+        run_as(code, f, 0)
+    }
+
+    fn run_as(code: &[libc::sock_filter], f: &[u8], pkttype: u8) -> u32 {
         let (mut a, mut x, mut at) = (0u32, 0u32, 0usize);
         let byte = |i: usize| f.get(i).map(|&b| u32::from(b));
         let half = |i: usize| Some(byte(i)? << 8 | byte(i + 1)?);
@@ -331,6 +388,7 @@ mod tests {
             let k = ins.k as usize;
             let loaded = match ins.code {
                 LD_H_ABS => half(k),
+                LD_B_ABS if ins.k == PKTTYPE => Some(u32::from(pkttype)),
                 LD_B_ABS => byte(k),
                 LD_H_IND => half(x as usize + k),
                 LD_B_IND => byte(x as usize + k),
@@ -411,6 +469,19 @@ mod tests {
             &udp4([0; 4], [255; 4], 68, 67, &[1; 20]),
         );
         assert!(run(&v4, &request) > 0);
+        // What this machine asks is told from what anybody else sends by the kernel alone
+        let asked = asked_filter();
+        assert!(run_as(&asked, &request, OUTGOING) > 0);
+        assert_eq!(run(&asked, &request), 0);
+        assert_eq!(run_as(&asked, &query, OUTGOING), 0);
+        assert_eq!(
+            run_as(
+                &asked,
+                &dhcp_frame(2, [10, 0, 0, 1], [10, 0, 0, 1], [1; 4]),
+                OUTGOING
+            ),
+            0
+        );
         let mut tcp = llmnr_frame(OTHER, [10, 0, 0, 9], "abc");
         tcp[23] = 6;
         assert_eq!(run(&v4, &tcp), 0);
@@ -444,6 +515,18 @@ mod tests {
             Ok(_) => {
                 assert!(Socket::open(lo, IPV6).is_ok());
                 assert!(Socket::open(lo, ARP).is_ok());
+                let asked = Socket::open_asked(lo).unwrap();
+                let plain = Socket::open(lo, IPV4).unwrap();
+                let request = crate::parse::tests::dhcp_request(77);
+                let udp = std::net::UdpSocket::bind("127.0.0.1:68").unwrap();
+                udp.send_to(&request[42..], "127.0.0.1:67").unwrap();
+                let mut buf = [0; 2048];
+                // Only the socket of every protocol is shown what goes out
+                let n = asked.recv_asked(&mut buf).expect("the question");
+                assert_eq!(crate::parse::dhcp_asked(&buf[..n]), Some(77));
+                assert_eq!(asked.recv_asked(&mut buf), None);
+                assert!(matches!(plain.recv_any(&mut buf), Ok((_, kind)) if kind != OUTGOING));
+                assert!(plain.recv_any(&mut buf).is_err());
             }
             Err(e) => eprintln!("skipped: no packet socket here ({e})"),
         }

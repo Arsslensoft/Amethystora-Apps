@@ -194,6 +194,7 @@ impl Detector for Lookalike {
                 },
                 allow: None,
                 subject: None,
+                about: "",
                 uuid: None,
             });
             if strong && guard.config.mode(Key::Lookalike) == Mode::On {

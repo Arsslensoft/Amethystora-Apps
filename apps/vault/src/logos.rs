@@ -257,7 +257,7 @@ fn prepare(bytes: &[u8]) -> Option<Picture> {
 /// Blocks: what the site sends at `url`, at 256 KiB at most. `curl` as an argument vector, to the site's own address and nothing
 /// else: only https, even through a redirect, which is followed twice at most, no settings file, no cookies kept, a time limit.
 fn curl_get(url: &str) -> Option<Vec<u8>> {
-    let mut child = Command::new("curl")
+    let mut child = Command::new("/usr/bin/curl")
         .args(["-q", "-s", "-f", "-L", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "2", "--max-time", "8", "--max-filesize", "262144", "--", url])
         .stdin(Stdio::null())
         .stderr(Stdio::null())

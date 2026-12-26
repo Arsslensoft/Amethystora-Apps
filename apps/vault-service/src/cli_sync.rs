@@ -215,7 +215,7 @@ fn security_key_answer(args: &Args, ask: &Value) -> Result<String, u8> {
     if credentials.is_empty() || [rp_id, hash].iter().chain(credentials.iter()).any(|text| text.is_empty() || text.chars().any(char::is_control)) {
         return Err(1);
     }
-    let listed = match run_fido("fido2-token", &["-L"], &[]) {
+    let listed = match run_fido("/usr/bin/fido2-token", &["-L"], &[]) {
         Ok(listed) => listed,
         Err(said) if said == "spawn" => {
             say("say-sync-key-tools", "The security key's tools (fido2-tools) are not installed.");
@@ -241,13 +241,13 @@ fn security_key_answer(args: &Args, ask: &Value) -> Result<String, u8> {
     let mut with_pin = false;
     for credential in credentials {
         let lines = [hash.to_string(), rp_id.to_string(), credential.to_string()];
-        let mut printed = run_fido("fido2-assert", &["-G", "-t", if with_pin { "pin=true" } else { "up=true" }, device.as_str()], &lines);
+        let mut printed = run_fido("/usr/bin/fido2-assert", &["-G", "-t", if with_pin { "pin=true" } else { "up=true" }, device.as_str()], &lines);
         if let Err(said) = &printed
             && !with_pin
             && (said.contains("PIN_REQUIRED") || said.contains("PUAT_REQUIRED"))
         {
             with_pin = true;
-            printed = run_fido("fido2-assert", &["-G", "-t", "pin=true", device.as_str()], &lines);
+            printed = run_fido("/usr/bin/fido2-assert", &["-G", "-t", "pin=true", device.as_str()], &lines);
         }
         match printed {
             Ok(printed) => {

@@ -200,7 +200,6 @@ fn write_settings(service: &mut Service, uid: u32, vault: &str, settings: &Repor
             Ok(())
         })
         .map_err(Next::trouble)?;
-    service.touch(uid);
     Ok(())
 }
 
@@ -271,7 +270,6 @@ fn start(service: &mut Service, uid: u32, force: bool) -> Next {
     if let Err(next) = settle(service, uid, &mut held) {
         return next;
     }
-    service.touch(uid);
     let state = match (held.settings.leak_check.value, held.confirmation) {
         (false, _) => "off",
         (true, Confirmation::Confirmed) => "on",
@@ -366,7 +364,6 @@ fn apply_change(service: &mut Service, uid: u32, kind: Kind, ids: Vec<String>, c
             Err(next) => return next,
         }
     }
-    service.touch(uid);
     Next::Answer(json!({"ok": true, "changed": changed}))
 }
 
@@ -430,10 +427,7 @@ pub fn https(service: &mut Service, peer: &Rc<Peer>, body: &Value) -> Result<Nex
         password.address = format!("https://{rest}");
         password.updated_at = Some(now_ms());
         match keep_password(service, uid, vault, &password) {
-            Ok(()) => {
-                service.touch(uid);
-                Next::Answer(json!({"ok": true, "address": password.address}))
-            }
+            Ok(()) => Next::Answer(json!({"ok": true, "address": password.address})),
             Err(next) => next,
         }
     }))
@@ -601,7 +595,6 @@ fn server_call(service: &mut Service, uid: u32, hold: Option<Hold>, route: impl 
     let persist = service.sync.persists.persister(uid, closes, connection.kemlock.device_id.clone());
     let cancel = service.sync.start_running(uid);
     let own = cancel.clone();
-    service.touch(uid);
     // The thread and what follows it on the loop both hold the account's busy flag, as a run's do: a sync run cannot start between them
     let held = busy.clone();
     let job = move || {

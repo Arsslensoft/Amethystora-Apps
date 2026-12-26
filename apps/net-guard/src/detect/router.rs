@@ -29,6 +29,8 @@ struct Offer {
     at: Instant,
     router: Option<Ipv4Addr>,
     dns: Vec<Ipv4Addr>,
+    /// In an exchange this machine started
+    asked: bool,
 }
 
 #[derive(Default)]
@@ -51,7 +53,7 @@ pub struct Router {
     links: HashMap<String, Session>,
 }
 
-fn find(guard: &mut Guard, link: &Link, level: Level, entry: &str, text: String) {
+fn find(guard: &mut Guard, link: &Link, level: Level, about: &'static str, entry: &str, text: String) {
     guard.finding(Finding {
         key: Key::Router,
         level,
@@ -59,6 +61,7 @@ fn find(guard: &mut Guard, link: &Link, level: Level, entry: &str, text: String)
         text,
         allow: Some(format!("{} {entry}", link.uuid)),
         subject: None,
+        about,
         uuid: Some(link.uuid.clone()),
     });
 }
@@ -108,6 +111,7 @@ impl Router {
                     guard,
                     link,
                     Level::Critical,
+                    "router",
                     &mac_text(&other),
                     format!(
                         "Two machines answer as the router of {}: {} and {}. Something may be in the middle of your \
@@ -136,6 +140,7 @@ impl Router {
                 guard,
                 link,
                 Level::Critical,
+                "router",
                 &mac_text(&mac),
                 format!(
                     "The router of {} now answers from {}, another machine on this network: something may be in the \
@@ -157,14 +162,19 @@ impl Router {
             return;
         };
         let now = guard.instant;
+        // The practice network's attacker makes up its exchange
+        let asked = link.practice || guard.asked(link.ifindex, d.xid);
         let session = self.session(guard, link);
-        while session
+        session
             .servers
-            .front()
-            .is_some_and(|o| now.duration_since(o.at) > EXCHANGE)
-            || session.servers.len() >= KEPT
-        {
-            session.servers.pop_front();
+            .retain(|o| now.duration_since(o.at) <= EXCHANGE);
+        if session.servers.len() >= KEPT {
+            // Made-up answers never push out those to this machine
+            let i = session.servers.iter().position(|o| !o.asked);
+            if i.is_none() && !asked {
+                return;
+            }
+            session.servers.remove(i.unwrap_or(0));
         }
         let second = session
             .servers
@@ -176,6 +186,7 @@ impl Router {
             at: now,
             router: d.router,
             dns: d.dns.iter().copied().take(8).collect(),
+            asked,
         });
         if !second {
             return;
@@ -199,11 +210,13 @@ impl Router {
         find(
             guard,
             link,
-            if changes {
+            // An answer nobody here asked for hands this machine nothing, and anybody can make one up
+            if changes && asked {
                 Level::Critical
             } else {
                 Level::Normal
             },
+            "dhcp",
             &other.to_string(),
             format!(
                 "A second address server answers on {}: {other}{}",
@@ -254,6 +267,7 @@ impl Router {
                 (false, true) => Level::Critical,
                 (false, false) => Level::Normal,
             },
+            "advert",
             &advert.source.to_string(),
             format!(
                 "A new IPv6 router appeared on {} ({}, hardware address {}){}",
@@ -285,6 +299,7 @@ impl Router {
                 } else {
                     Level::Normal
                 },
+                "lease",
                 &server,
                 format!(
                     "The address server of {} changed to {server} at the renewal{}",
@@ -315,6 +330,7 @@ impl Router {
                 guard,
                 link,
                 Level::Normal,
+                "names",
                 &new.clone(),
                 format!(
                     "The name servers of {} changed without a new lease: now also {new}",
@@ -419,6 +435,7 @@ impl Detector for Router {
             guard,
             &link,
             level,
+            "router",
             &mac_text(&new),
             format!(
                 "The router of {} changed its hardware address to {}",
@@ -434,7 +451,7 @@ mod tests {
     use super::*;
     use crate::guard::tests::{config, wifi};
     use crate::parse::frame;
-    use crate::parse::tests::{ME, OTHER, advert_frame, arp_frame, dhcp_frame};
+    use crate::parse::tests::{ME, OTHER, advert_frame, arp_frame, dhcp_answer, dhcp_frame};
     use crate::store::Network;
 
     const ROUTER: Mac = [0xaa, 0, 0, 0, 0, 1];
@@ -626,6 +643,37 @@ mod tests {
             60,
         );
         assert!(b.levels().is_empty());
+    }
+
+    #[test]
+    fn only_an_answer_to_this_machine_is_certain() {
+        let evil = |xid, n: u16| {
+            let [a, b] = n.to_be_bytes();
+            let server = [10, 1, a, b];
+            dhcp_answer(xid, 2, server, server, server)
+        };
+        let mut b = bench();
+        b.g.ask(b.link.ifindex, 7);
+        b.frame(
+            &dhcp_frame(2, [10, 0, 0, 1], [10, 0, 0, 1], [10, 0, 0, 1]),
+            1,
+        );
+        // Made-up exchanges are said, as no certain thing, and do not push the real one out
+        for n in 0..5000 {
+            b.frame(&evil(9, n), 0);
+        }
+        let levels = b.levels();
+        assert!(!levels.is_empty() && !levels.contains(&Level::Critical));
+        assert!(b.d.links["u"].servers.len() <= KEPT);
+        b.frame(&evil(7, 1), 1);
+        assert_eq!(b.levels(), vec![Level::Critical]);
+        // Exchanges older than the newest few are over
+        for xid in 100..200 {
+            b.g.ask(b.link.ifindex, xid);
+        }
+        assert!(!b.g.asked(b.link.ifindex, 7) && b.g.asked(b.link.ifindex, 199));
+        b.g.ask_afresh(b.link.ifindex);
+        assert!(b.g.asked(b.link.ifindex, 7));
     }
 
     #[test]

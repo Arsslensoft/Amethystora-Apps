@@ -241,6 +241,8 @@ struct Daemon {
     /// When the clock's offset was last read
     drifted: Instant,
     packets: BTreeMap<(u32, u16), packet::Socket>,
+    /// What this machine asks its address servers, read only when an answer comes, so that it never wakes the guard
+    asked: BTreeMap<u32, packet::Socket>,
     neighbours: HashMap<(u32, IpAddr), (Option<Mac>, u16)>,
     /// Joins waiting for the router's hardware address, and when they stop waiting
     joining: HashMap<String, Instant>,
@@ -251,6 +253,20 @@ struct Daemon {
     interfaces: HashSet<u32>,
     frame: Vec<u8>,
     datagram: Vec<u8>,
+}
+
+/// logind's class of a session, and its seat, a name and an object
+fn at_a_seat(class: Option<&dbus::Value>, seat: Option<&dbus::Value>) -> bool {
+    let Some(dbus::Value::Struct(seat)) = seat.map(dbus::Value::plain) else {
+        return false;
+    };
+    class
+        .and_then(dbus::Value::str)
+        .is_some_and(|c| matches!(c, "user" | "user-early" | "user-light"))
+        && seat
+            .first()
+            .and_then(dbus::Value::str)
+            .is_some_and(|s| !s.is_empty())
 }
 
 fn now() -> u64 {
@@ -663,6 +679,32 @@ impl Daemon {
                 }
             }
         }
+        let packets = &self.packets;
+        let judged = self.guard.config.on(Key::Router);
+        self.asked
+            .retain(|&i, _| judged && packets.contains_key(&(i, packet::IPV4)));
+        if judged {
+            let new: Vec<u32> = self
+                .packets
+                .keys()
+                .filter(|&&(i, p)| p == packet::IPV4 && !self.asked.contains_key(&i))
+                .map(|&(i, _)| i)
+                .collect();
+            for ifindex in new {
+                self.guard.ask_afresh(ifindex);
+                match packet::Socket::open_asked(ifindex) {
+                    Ok(s) => {
+                        self.asked.insert(ifindex, s);
+                    }
+                    Err(e) => eprintln!("net-guard: a packet socket could not be opened: {e}"),
+                }
+            }
+        }
+        // Read now and then though no answer comes, or a long wait for one would fill the socket
+        let asked: Vec<u32> = self.asked.keys().copied().collect();
+        for ifindex in asked {
+            self.read_asked(ifindex);
+        }
         if frames && self.packets.is_empty() {
             self.ring.clear();
         }
@@ -701,6 +743,29 @@ impl Daemon {
         if let Err(e) = self.guard.store.save() {
             eprintln!("net-guard: the networks could not be written: {e}");
         }
+    }
+
+    /// Whether a new session is a person's at this machine: a scheduled job's and one from the network are sessions too
+    fn somebody_sat_down(&mut self, path: &str) -> bool {
+        let mut property = |name| {
+            let args = [
+                dbus::Arg::Str("org.freedesktop.login1.Session"),
+                dbus::Arg::Str(name),
+            ];
+            self.bus
+                .call(
+                    "org.freedesktop.login1",
+                    path,
+                    "org.freedesktop.DBus.Properties",
+                    "Get",
+                    &args,
+                    Duration::from_secs(2),
+                )
+                .ok()?
+                .pop()
+        };
+        path.starts_with("/org/freedesktop/login1/session/")
+            && at_a_seat(property("Class").as_ref(), property("Seat").as_ref())
     }
 
     fn on_bus(&mut self) -> io::Result<()> {
@@ -763,7 +828,10 @@ impl Daemon {
                     // A new login puts back what a disconnect set aside
                     "SessionNew" => {
                         let aside = self.output.paths.run().join("aside");
-                        if std::fs::read_dir(aside).is_ok_and(|mut d| d.next().is_some()) {
+                        let path = msg.body.get(1).and_then(dbus::Value::str);
+                        if std::fs::read_dir(aside).is_ok_and(|mut d| d.next().is_some())
+                            && path.is_some_and(|p| self.somebody_sat_down(p))
+                        {
                             output::start_unit(
                                 &self.output.systemctl,
                                 "amethystora-net-guard-apply@restore.service",
@@ -878,6 +946,23 @@ impl Daemon {
         Ok(())
     }
 
+    /// What this machine asked its address servers since the last look. An answer is always after its question, so this
+    /// before each answer misses none.
+    fn read_asked(&mut self, ifindex: u32) {
+        let Some(socket) = self.asked.get(&ifindex) else {
+            return;
+        };
+        let mut frame = [0; 2048];
+        for _ in 0..FRAMES {
+            let Some(n) = socket.recv_asked(&mut frame) else {
+                return;
+            };
+            if let Some(xid) = parse::dhcp_asked(&frame[..n]) {
+                self.guard.ask(ifindex, xid);
+            }
+        }
+    }
+
     fn on_frames(&mut self, key: (u32, u16)) -> io::Result<usize> {
         // The link once for the lot: nothing here changes it
         let link = self
@@ -908,6 +993,13 @@ impl Daemon {
             // A name-service answer is kept only when it was sent to this machine
             if kept && (!matches!(frame.body, Body::Names(_)) || Some(frame.dst) == own) {
                 self.ring.push(key.0, &self.frame[..n]);
+            }
+            if let Body::Dhcp(d) = &frame.body {
+                self.read_asked(key.0);
+                // While joining, made-up answers would push out those to this machine
+                if link.is_none() && !practice && !self.guard.asked(key.0, d.xid) {
+                    continue;
+                }
             }
             let Some(link) = &link else {
                 // Still being joined: what says who is the router is kept until there is a link
@@ -1204,6 +1296,7 @@ fn run() -> Result<(), String> {
         refreshed: None,
         drifted: Instant::now(),
         packets: BTreeMap::new(),
+        asked: BTreeMap::new(),
         neighbours,
         joining: HashMap::new(),
         early: early::Early::default(),
@@ -1218,5 +1311,29 @@ fn run() -> Result<(), String> {
     notify_ready();
     loop {
         daemon.turn().map_err(|e| format!("stopped: {e}"))?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dbus::Value;
+
+    #[test]
+    fn only_somebody_at_the_machine_is_the_next_login() {
+        let text = |s: &str| Value::Variant(Box::new(Value::Str(s.into())));
+        let seat = |s: &str| {
+            Value::Variant(Box::new(Value::Struct(vec![
+                Value::Str(s.into()),
+                Value::Str("/org/freedesktop/login1/seat/x".into()),
+            ])))
+        };
+        assert!(at_a_seat(Some(&text("user")), Some(&seat("seat0"))));
+        // Over SSH, a scheduled job, the login screen, and one logind says nothing of
+        assert!(!at_a_seat(Some(&text("user")), Some(&seat(""))));
+        assert!(!at_a_seat(Some(&text("background")), Some(&seat(""))));
+        assert!(!at_a_seat(Some(&text("background")), Some(&seat("seat0"))));
+        assert!(!at_a_seat(Some(&text("greeter")), Some(&seat("seat0"))));
+        assert!(!at_a_seat(None, Some(&seat("seat0"))) && !at_a_seat(Some(&text("user")), None));
     }
 }

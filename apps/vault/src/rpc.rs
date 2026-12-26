@@ -19,26 +19,12 @@ const PATIENCE: Duration = Duration::from_secs(6 * 60);
 /// What never asks anyone is answered at once or not at all
 const QUICK: Duration = Duration::from_secs(10);
 
-/// Operations that read what the service holds in its index, or touch no vault: they never prompt, and the service does not count
-/// them as use, so they neither wait long nor move the window's close deadline
+/// Operations that read what the service holds in its index, or touch no vault: they never prompt, so they do not wait long
 fn quick(op: &str) -> bool {
     matches!(
         op,
         "status" | "methods" | "list" | "lock" | "key-types" | "key-public" | "cert-profiles" | "cert-list" | "cert-show" | "cert-chain" | "ca-cert" | "machine" | "password-generate" | "password-reused" | "auth-list" | "codes-list" | "codes-coverage" | "sync-status"
     )
-}
-
-/// Whether the service counts this as use of the vault, which keeps it open. Setting or reading a logo is not: it asks nobody and
-/// holds no secret (`vault-service/src/service.rs`, `put` and `get`). Changing a vault's name is not either (`rename`)
-pub fn is_use(request: &Value) -> bool {
-    let logo = matches!(request["op"].as_str(), Some("get" | "put")) && request["kind"].as_str() == Some("logo");
-    !logo && request["op"].as_str() != Some("rename") && !request["op"].as_str().is_some_and(quick)
-}
-
-/// `is_use`, knowing what the service last said of itself: the idle time set to what it already is changes nothing and is no use
-/// (`set_idle`)
-pub fn is_use_now(request: &Value, status: &Value) -> bool {
-    is_use(request) && !(request["op"].as_str() == Some("set-idle") && request["minutes"].as_u64().is_some_and(|minutes| Some(minutes) == status["idle_minutes"].as_u64()))
 }
 
 /// Why the service said no
@@ -217,20 +203,6 @@ mod tests {
 
     #[test]
     fn only_what_never_asks_is_quick() {
-        assert!(!is_use(&json!({"op": "list"})));
-        assert!(!is_use(&json!({"op": "status"})));
-        assert!(is_use(&json!({"op": "get"})));
-        assert!(is_use(&json!({"op": "auth-code"})));
-        assert!(is_use(&json!({"op": "unlock"})));
-        // A logo is neither asked for nor a secret, and the service does not count it (audit 2026-12-23, V-3)
-        assert!(!is_use(&json!({"op": "get", "kind": "logo", "id": "a"})) && !is_use(&json!({"op": "put", "kind": "logo", "name": "example.test"})));
-        assert!(is_use(&json!({"op": "get", "kind": "password", "id": "a"})) && is_use(&json!({"op": "remove", "kind": "logo", "id": "a"})));
-        // A vault's name, and the idle time set to what it is, are not counted either (review of the audit, V-3)
-        assert!(!is_use(&json!({"op": "rename", "vault": "a", "name": "Mine"})));
-        let status = json!({"idle_minutes": 15});
-        assert!(!is_use_now(&json!({"op": "set-idle", "minutes": 15}), &status) && is_use_now(&json!({"op": "set-idle", "minutes": 5}), &status));
-        assert!(is_use_now(&json!({"op": "get", "kind": "password", "id": "a"}), &status) && !is_use_now(&json!({"op": "list"}), &status));
-        assert!(is_use_now(&json!({"op": "set-idle", "minutes": 15}), &Value::Null), "nothing known of the service yet");
         assert!(quick("list") && !quick("put"));
     }
 

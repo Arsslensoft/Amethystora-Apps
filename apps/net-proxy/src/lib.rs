@@ -1,6 +1,7 @@
 //! The way out of a sandbox with no network of its own (see Cargo.toml): `proxy`, held outside the sandbox, and `shim`, the
 //! forwarder inside it. The names a proxy may be told are held to their shape here, for whoever writes its list.
 
+mod greeting;
 pub mod proxy;
 pub mod shim;
 

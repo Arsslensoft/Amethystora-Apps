@@ -311,7 +311,7 @@ impl Server {
         let who = self
             .diag
             .find(&flow, uid)
-            .and_then(|found| self.machine.holder(found.inode, uid, found.cgroup))
+            .and_then(|found| self.machine.owner(found.inode, uid, found.cgroup))
             .map_or_else(who::gone, |facts| who::identify(&facts, &self.desktops));
         let destination = flow.dst.to_canonical();
         let host = self.names.get(uid, &destination).map(str::to_string).unwrap_or_else(|| destination.to_string());

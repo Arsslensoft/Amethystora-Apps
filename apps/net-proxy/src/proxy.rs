@@ -1,7 +1,7 @@
 //! The one way out of a sandbox (plans/done/PLAN-plugins.md, "Blocking what a plugin sends"). A plugin's network namespace
 //! has only loopback; what it may reach is an HTTPS proxy on a unix socket the host holds for it, which takes `CONNECT
 //! host:443` for the hosts it was granted and nothing else. The proxy cannot read inside HTTPS: what it acts on is the
-//! name (resolved here, and refused if any address is the machine's own or a private network's, so that DNS cannot
+//! name (said again in the connection's own first word, greeting.rs; resolved here, and refused if any address is the machine's own or a private network's, so that DNS cannot
 //! point it at the router), the person's blocks, and how many bytes go out to each host in an hour.
 //!
 //! TODO(phase 0): the default of 1 MiB an hour counts each connection's TLS handshake as sent; measure it before the
@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::greeting::{ALERT, Greeting, Stop};
 use crate::{DEFAULT_LIMIT, host_matches, valid_host};
 
 /// Whether an address is one a plugin may never be taken to: this machine's, a private network's, a reserved range
@@ -250,7 +251,7 @@ pub fn parse_connect(head: &str) -> Option<(String, u16)> {
 /// How a host that the list allows is let through
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Way {
-    /// Byte for byte: its name is seen, and how much is sent
+    /// As it was sent: its name is seen, there and in the connection's first word, and how much is sent
     Through,
     /// Opened: the guard answers the sandbox itself and reads each request (`Guard::open`)
     Open,
@@ -356,7 +357,12 @@ impl Proxy {
             over_limit,
             Box::new(at_home),
         );
-        let mut proxy = Arc::into_inner(proxy).expect("just made");
+        proxy.knowing_itself()
+    }
+
+    /// The same proxy, just made, reading this machine's own addresses as `ip` gives them. Without it no host is let through
+    pub fn knowing_itself(self: Arc<Self>) -> Arc<Proxy> {
+        let mut proxy = Arc::into_inner(self).expect("just made");
         proxy.own = Box::new(own_addresses);
         Arc::new(proxy)
     }
@@ -533,14 +539,29 @@ Connection: close
             }),
             _ => None,
         };
-        // Up: what the plugin sends, counted
+        // Up: what the plugin sends, counted. A service of the home network may speak anything; what goes to a site is TLS, and
+        // names the host that was let through
         let mut buffer = [0u8; 16384];
         let mut upstream_out = upstream;
+        let mut greeting = (!local).then(|| Greeting::new(&host));
         loop {
-            match client.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if self.count(&entry, limit, n as u64) {
+            let next = match &mut greeting {
+                Some(greeting) => greeting.next(&mut client),
+                None => match client.read(&mut buffer) {
+                    Ok(0) | Err(_) => Err(Stop::Ended),
+                    Ok(n) => Ok(buffer[..n].to_vec()),
+                },
+            };
+            match next {
+                Err(Stop::Ended) => break,
+                Err(Stop::Refused(why)) => {
+                    self.note_refused(why);
+                    let _ = client.write_all(ALERT);
+                    let _ = client.shutdown(Shutdown::Both);
+                    break;
+                }
+                Ok(bytes) => {
+                    if self.count(&entry, limit, bytes.len() as u64) {
                         if self.over.lock().unwrap().insert(entry.clone()) {
                             (self.over_limit)(&entry);
                         }
@@ -548,7 +569,7 @@ Connection: close
                         let _ = upstream_out.shutdown(Shutdown::Both);
                         break;
                     }
-                    if upstream_out.write_all(&buffer[..n]).is_err() {
+                    if upstream_out.write_all(&bytes).is_err() {
                         break;
                     }
                 }
@@ -575,7 +596,18 @@ Connection: close
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::greeting::{hello_message, in_record};
     use std::net::TcpListener;
+
+    /// What a program that speaks TLS sends HOST first
+    fn hello(host: &str) -> Vec<u8> {
+        in_record(22, &hello_message(&[host]))
+    }
+
+    /// ...and then
+    fn sealed(bytes: &[u8]) -> Vec<u8> {
+        in_record(23, bytes)
+    }
 
     #[test]
     fn address_rules() {
@@ -726,8 +758,9 @@ mod tests {
         // What may no longer be reached is cut while it is open
         let (mut stream, first) = ask(&proxy, "fixed /usr/bin/git\nCONNECT git.example.com:443 HTTP/1.1\r\n\r\n");
         assert!(first.starts_with("HTTP/1.1 200"));
-        stream.write_all(b"ping").unwrap();
-        stream.read_exact(&mut [0; 4]).unwrap();
+        let ping = hello("git.example.com");
+        stream.write_all(&ping).unwrap();
+        stream.read_exact(&mut vec![0; ping.len()]).unwrap();
         guard.shut.store(true, Ordering::Relaxed);
         assert_eq!(stream.read(&mut [0; 4]).unwrap(), 0);
         // With no word of who asks, a program cannot say it itself
@@ -838,9 +871,11 @@ mod tests {
         // The real one reads them as `own_addresses` does, here and now, whatever that is in the place the tests run
         let real = Proxy::system(Box::new(Policy::default), Box::new(|_| {}));
         assert_eq!((real.own)(), own_addresses());
+        let told = Proxy::new(Box::new(Policy::default), Box::new(|_, _| Ok(Vec::new())), Box::new(|_, _| Err(std::io::Error::other("never reached"))), Box::new(|_| {})).knowing_itself();
+        assert_eq!((told.own)(), own_addresses());
         let code = include_str!("proxy.rs").split("#[cfg(test)]").next().unwrap();
         let system = code.split("pub fn system(").nth(1).unwrap().split("\n    }\n").next().unwrap();
-        assert!(system.contains("proxy.own = Box::new(own_addresses);"), "{system}");
+        assert!(system.contains("proxy.knowing_itself()"), "{system}");
     }
 
     /// Review of the audit of 2026-12-23 (N-1): the proxy runs outside the sandbox with its caller's PATH, so every program it
@@ -890,7 +925,11 @@ mod tests {
     fn a_home_service_only_at_home_and_only_on_the_home_network() {
         let local = Policy { local: vec![("ha.home.arpa".into(), 8123)], ..Policy::default() };
         let (home, _) = rig_home(local.clone(), "192.168.1.20", true);
-        assert!(ask(&home, "CONNECT ha.home.arpa:8123 HTTP/1.1\r\n\r\n").1.starts_with("HTTP/1.1 200"));
+        let (mut plain, head) = ask(&home, "CONNECT ha.home.arpa:8123 HTTP/1.1\r\n\r\n");
+        assert!(head.starts_with("HTTP/1.1 200"));
+        // It is reached by plain HTTP too, as the plugins' guide says
+        plain.write_all(b"GET /api/").unwrap();
+        plain.read_exact(&mut [0; 9]).unwrap();
         assert!(ask(&home, "CONNECT ha.home.arpa:22 HTTP/1.1\r\n\r\n").1.starts_with("HTTP/1.1 403"), "another port");
         assert!(ask(&home, "CONNECT router.home.arpa:8123 HTTP/1.1\r\n\r\n").1.starts_with("HTTP/1.1 403"), "another host");
         let (away, _) = rig_home(local.clone(), "192.168.1.20", false);
@@ -908,11 +947,33 @@ mod tests {
         let (proxy, _) = rig(allowing("a.example.com"), "8.8.8.8");
         let (mut c, head) = ask(&proxy, "CONNECT a.example.com:443 HTTP/1.1\r\n\r\n");
         assert!(head.starts_with("HTTP/1.1 200"));
-        c.write_all(b"hello").unwrap();
-        let mut back = [0u8; 5];
+        let sent = [hello("a.example.com"), sealed(b"hello")].concat();
+        c.write_all(&sent).unwrap();
+        let mut back = vec![0u8; sent.len()];
         c.read_exact(&mut back).unwrap();
-        assert_eq!(&back, b"hello");
-        assert_eq!(proxy.bytes_sent()["a.example.com"], 5);
+        assert_eq!(back, sent);
+        assert_eq!(proxy.bytes_sent()["a.example.com"], sent.len() as u64);
+    }
+
+    /// Audit 2026-12-26, A-2: a front that many sites share answers by the name in the connection, so it is held to the one that was
+    /// let through. The upstream here sends back all it gets, so what comes back is what left
+    #[test]
+    fn a_connection_that_names_another_site_sends_it_nothing() {
+        for (sent, why) in [
+            (hello("b.example.com"), "a.example.com: the connection names b.example.com instead"),
+            (in_record(22, &hello_message(&[])), "a.example.com: the connection does not say which site it is for"),
+            (b"GET / HTTP/1.1\r\n\r\n".to_vec(), "a.example.com: what was sent is not TLS"),
+        ] {
+            let (proxy, _) = rig(allowing("*.example.com"), "8.8.8.8");
+            let (mut c, head) = ask(&proxy, "CONNECT a.example.com:443 HTTP/1.1\r\n\r\n");
+            assert!(head.starts_with("HTTP/1.1 200"));
+            c.write_all(&sent).unwrap();
+            let mut back = Vec::new();
+            let _ = c.read_to_end(&mut back);
+            assert_eq!(back, ALERT, "{why}");
+            assert_eq!(proxy.refused.lock().unwrap().last().map(String::as_str), Some(why));
+            assert!(proxy.bytes_sent().is_empty(), "{why}");
+        }
     }
 
     #[test]
@@ -922,7 +983,7 @@ mod tests {
         let (proxy, told) = rig(policy, "8.8.8.8");
         let (mut c, head) = ask(&proxy, "CONNECT a.example.com:443 HTTP/1.1\r\n\r\n");
         assert!(head.starts_with("HTTP/1.1 200"));
-        c.write_all(&[7u8; 4000]).unwrap();
+        c.write_all(&[hello("a.example.com"), sealed(&[7u8; 4000])].concat()).unwrap();
         // The connection ends: the proxy cut it, and a new one is refused
         let mut sink = Vec::new();
         let _ = c.read_to_end(&mut sink);
@@ -939,7 +1000,7 @@ mod tests {
         for host in ["a1.example.org", "a2.example.org"] {
             let (mut c, head) = ask(&proxy, &format!("CONNECT {host}:443 HTTP/1.1\r\n\r\n"));
             assert!(head.starts_with("HTTP/1.1 200"), "{host}");
-            c.write_all(&[7u8; 80]).unwrap();
+            c.write_all(&hello(host)).unwrap();
             let mut sink = Vec::new();
             let _ = c.set_read_timeout(Some(Duration::from_secs(3)));
             let _ = c.read_to_end(&mut sink);

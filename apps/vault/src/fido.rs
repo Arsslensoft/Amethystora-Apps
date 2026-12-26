@@ -95,7 +95,7 @@ fn tool(program: &str, args: &[&str], lines: &[String], pin: Option<&str>) -> Re
 
 /// The one key plugged in
 fn device() -> Result<String, String> {
-    let lines = tool("fido2-token", &["-L"], &[], None)?;
+    let lines = tool("/usr/bin/fido2-token", &["-L"], &[], None)?;
     let devices: Vec<&String> = lines.iter().filter(|line| line.contains(": vendor=0x")).collect();
     match devices.as_slice() {
         [one] => Ok(one.split(": vendor=0x").next().unwrap_or_default().to_string()),
@@ -113,7 +113,7 @@ fn random_base64(count: usize) -> String {
 /// Blocks: the secret this key computes for this credential and salt
 fn secret(device: &str, credential: &str, salt: &str, pin: Option<&str>) -> Result<Zeroizing<Vec<u8>>, String> {
     let lines = [random_base64(32), RELYING_PARTY.to_string(), credential.to_string(), salt.to_string()];
-    let printed = tool("fido2-assert", &["-G", "-h", "-t", if pin.is_some() { "pin=true" } else { "uv=true" }, device], &lines, pin)?;
+    let printed = tool("/usr/bin/fido2-assert", &["-G", "-h", "-t", if pin.is_some() { "pin=true" } else { "uv=true" }, device], &lines, pin)?;
     base64::engine::general_purpose::STANDARD
         .decode(printed.get(4).map(String::as_str).unwrap_or(""))
         .map(Zeroizing::new)
@@ -160,7 +160,7 @@ pub fn wants_pin(words: &str) -> bool {
 /// checked who is asking, as Notes refuses one.
 pub fn enrol(pin: &str) -> Result<(String, String, Zeroizing<Vec<u8>>), String> {
     let device = device()?;
-    let info = tool("fido2-token", &["-I", &device], &[], None).map_err(|said| plain_words(&said))?;
+    let info = tool("/usr/bin/fido2-token", &["-I", &device], &[], None).map_err(|said| plain_words(&said))?;
     let extensions = info.iter().find(|line| line.starts_with("extension strings: ")).cloned().unwrap_or_default();
     if !extensions.contains("hmac-secret") || !extensions.contains("credProtect") {
         return Err(t!("This security key cannot keep a secret until it has checked who is asking, so it cannot open a vault."));
@@ -168,7 +168,7 @@ pub fn enrol(pin: &str) -> Result<(String, String, Zeroizing<Vec<u8>>), String> 
     // SAFETY: getuid cannot fail
     let user = unsafe { libc::getuid() }.to_string();
     let lines = [random_base64(32), RELYING_PARTY.to_string(), user, random_base64(16)];
-    let made = tool("fido2-cred", &["-M", "-h", "-c", "3", &device], &lines, Some(pin)).map_err(|said| plain_words(&said))?;
+    let made = tool("/usr/bin/fido2-cred", &["-M", "-h", "-c", "3", &device], &lines, Some(pin)).map_err(|said| plain_words(&said))?;
     let credential = made.get(4).cloned().ok_or_else(|| t!("The security key gave no secret."))?;
     let salt = random_base64(32);
     let answer = secret(&device, &credential, &salt, Some(pin)).map_err(|said| plain_words(&said))?;

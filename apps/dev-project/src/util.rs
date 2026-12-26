@@ -4,7 +4,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub use amethystora_dev_names::text::{clean, tr, trf};
@@ -87,6 +87,21 @@ pub fn inside(folder: &Path, path: &Path) -> bool {
         (Ok(folder), Ok(path)) => path.starts_with(folder),
         _ => false,
     }
+}
+
+/// The path with its `.` and `..` taken out as text, no link followed
+pub fn plain(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Writes through a temporary file of the same folder, flushed, then renamed: a reader sees the old text or the new one

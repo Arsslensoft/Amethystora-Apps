@@ -276,6 +276,17 @@ fn dhcp(b: &[u8], from: Ipv4Addr) -> Option<Dhcp> {
     (out.kind == 2 || out.kind == 5).then_some(out)
 }
 
+/// The number of the DHCP exchange a frame this machine sent asks in
+pub fn dhcp_asked(b: &[u8]) -> Option<u32> {
+    let ip = b.get(14..)?;
+    let udp = ip.get(usize::from(ip.first()? & 0xf) * 4..)?;
+    let bootp = udp.get(8..)?;
+    if be16(b, 12)? != 0x0800 || be16(udp, 0)? != 68 || *bootp.first()? != 1 {
+        return None;
+    }
+    be32(bootp, 4)
+}
+
 fn dhcp6(b: &[u8], source: Ipv6Addr) -> Option<Dhcp6> {
     let kind = *b.first()?;
     if kind != 2 && kind != 7 {
@@ -509,10 +520,29 @@ pub mod tests {
         ether(ME, mac, 0x0806, &a)
     }
 
+    /// What this machine sends to ask for an address
+    pub fn dhcp_request(xid: u32) -> Vec<u8> {
+        let mut d = vec![0u8; 240];
+        d[0] = 1;
+        d[4..8].copy_from_slice(&xid.to_be_bytes());
+        ether([255; 6], ME, 0x0800, &udp4([0; 4], [255; 4], 68, 67, &d))
+    }
+
+    /// An answer to the exchange numbered 7
     pub fn dhcp_frame(kind: u8, server: [u8; 4], router: [u8; 4], dns: [u8; 4]) -> Vec<u8> {
+        dhcp_answer(7, kind, server, router, dns)
+    }
+
+    pub fn dhcp_answer(
+        xid: u32,
+        kind: u8,
+        server: [u8; 4],
+        router: [u8; 4],
+        dns: [u8; 4],
+    ) -> Vec<u8> {
         let mut d = vec![0u8; 240];
         d[0] = 2;
-        d[4..8].copy_from_slice(&7u32.to_be_bytes());
+        d[4..8].copy_from_slice(&xid.to_be_bytes());
         d[236..240].copy_from_slice(&0x6382_5363u32.to_be_bytes());
         d.extend_from_slice(&[53, 1, kind, 54, 4]);
         d.extend_from_slice(&server);
@@ -583,6 +613,14 @@ pub mod tests {
             })
         );
         let f = frame(&dhcp_frame(2, [10, 0, 0, 1], [10, 0, 0, 1], [1, 1, 1, 1])).unwrap();
+        assert_eq!(dhcp_asked(&dhcp_request(7)), Some(7));
+        for n in 0..60 {
+            assert_eq!(dhcp_asked(&dhcp_request(7)[..n.min(49)]), None);
+        }
+        assert_eq!(
+            dhcp_asked(&dhcp_frame(2, [10, 0, 0, 1], [10, 0, 0, 1], [1; 4])),
+            None
+        );
         let Body::Dhcp(d) = f.body else {
             panic!("not DHCP")
         };

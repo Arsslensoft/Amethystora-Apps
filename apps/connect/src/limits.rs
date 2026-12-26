@@ -30,8 +30,10 @@ pub const CONTROL_LINE: usize = 16 * 1024 * 1024;
 
 pub const PAIR_WAIT_SECS: i64 = 30;
 /// How far a pairing request's timestamp may be from our clock, either way: phones and computers set their clocks from the
-/// network, so what is left is a few seconds, and the timestamp is part of what two people compare, so that only the few
-/// values of a window this short can be chosen by whoever sits between them
+/// network, so what is left is a few seconds. It keeps an old request from being used again, and no more than that: whoever
+/// sits between the two chooses its own key towards each as well as the time, and nothing holds it to a key before it has seen
+/// the time, so the eight characters can be searched for (about 2^32 short hashes) whatever this window is. The phones' protocol
+/// fixes both; what bounds it is the home zone (`net.rs`), and the manual says to pair on a network whose devices one trusts
 pub const PAIR_FRESH_SECS: i64 = 120;
 pub const PAIR_REQUESTS_PER_MINUTE: usize = 3;
 /// Prompts waiting for the person at once, over every device

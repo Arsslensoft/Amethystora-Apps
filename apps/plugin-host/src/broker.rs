@@ -47,9 +47,10 @@ pub type Told = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
 pub struct Broker {
     env: Arc<Env>,
     id: String,
-    /// Whether the run in progress was started by a click on the plugin's own element
+    /// Whether the run in progress was started by a click on the plugin's own element. Never set on a window's broker
     pub clicked: AtomicBool,
-    last_notify: Mutex<Option<Instant>>,
+    /// Shared with its window's broker: one notice a minute is for the plugin, not for each
+    last_notify: Arc<Mutex<Option<Instant>>>,
     told: Told,
     /// The file a person gave the plugin in Files' menu for the run in progress, which its `pick` takes without a chooser
     pub handed: Mutex<Option<std::path::PathBuf>>,
@@ -63,23 +64,23 @@ pub const PICK_BYTES: u64 = 8 * 1024 * 1024;
 const PICK_SECONDS: &str = "25";
 
 fn tool(program: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new("timeout").arg(TOOL_SECONDS).arg(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let out = Command::new("/usr/bin/timeout").arg(TOOL_SECONDS).arg(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 fn gsetting(schema: &str, key: &str) -> Option<String> {
-    tool("gsettings", &["get", schema, key])
+    tool("/usr/bin/gsettings", &["get", schema, key])
 }
 
 /// The players on the session bus, as MPRIS names them
 fn players() -> Vec<String> {
-    let Some(text) = tool("busctl", &["--user", "call", "--json=short", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames"]) else { return Vec::new() };
+    let Some(text) = tool("/usr/bin/busctl", &["--user", "call", "--json=short", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames"]) else { return Vec::new() };
     let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     value["data"][0].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|n| n.starts_with("org.mpris.MediaPlayer2.")).map(str::to_string).collect()
 }
 
 fn mpris(player: &str, property: &str) -> Value {
-    tool("busctl", &["--user", "get-property", "--json=short", player, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", property])
+    tool("/usr/bin/busctl", &["--user", "get-property", "--json=short", player, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", property])
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or(Value::Null)
 }
@@ -150,12 +151,12 @@ fn control(name: &str, arg: &str) -> Result<(), String> {
             let current = media();
             let player = players().into_iter().find(|p| mpris(p, "PlaybackStatus")["data"].as_str() == Some(current["status"].as_str().unwrap_or("-")));
             let player = player.ok_or("no player is open")?;
-            tool("busctl", &["--user", "call", &player, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", method]).map(|_| ()).ok_or_else(|| "the player did not answer".into())
+            tool("/usr/bin/busctl", &["--user", "call", &player, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", method]).map(|_| ()).ok_or_else(|| "the player did not answer".into())
         }
         ("do-not-disturb", "on" | "off") => {
             // Do Not Disturb on is banners off
             let value = if arg == "on" { "false" } else { "true" };
-            tool("gsettings", &["set", "org.gnome.desktop.notifications", "show-banners", value]).map(|_| ()).ok_or_else(|| "it could not be changed".into())
+            tool("/usr/bin/gsettings", &["set", "org.gnome.desktop.notifications", "show-banners", value]).map(|_| ()).ok_or_else(|| "it could not be changed".into())
         }
         _ => Err("that is not something a plugin may control".into()),
     }
@@ -163,7 +164,20 @@ fn control(name: &str, arg: &str) -> Result<(), String> {
 
 impl Broker {
     pub fn new(env: Arc<Env>, id: &str, told: Told) -> Arc<Broker> {
-        Arc::new(Broker { env, id: id.into(), clicked: AtomicBool::new(false), last_notify: Mutex::new(None), told, handed: Mutex::new(None), event: Mutex::new(None) })
+        Arc::new(Broker { env, id: id.into(), clicked: AtomicBool::new(false), last_notify: Arc::new(Mutex::new(None)), told, handed: Mutex::new(None), event: Mutex::new(None) })
+    }
+
+    /// The broker of the plugin's window: a click, a file handed over or a piece of news is the ordinary run's, and never reaches this one
+    pub fn for_window(&self) -> Arc<Broker> {
+        Arc::new(Broker {
+            env: self.env.clone(),
+            id: self.id.clone(),
+            clicked: AtomicBool::new(false),
+            last_notify: self.last_notify.clone(),
+            told: self.told.clone(),
+            handed: Mutex::new(None),
+            event: Mutex::new(None),
+        })
     }
 
     /// The permissions it holds now, read again for every request (a revoke applies at once), and whether it is a draft
@@ -193,8 +207,8 @@ impl Broker {
             Some(path) => path,
             None => {
                 let title = format!("{}: choose one file to give it", self.name_of());
-                let out = Command::new("timeout")
-                    .args([PICK_SECONDS, "zenity", "--file-selection", "--title", &title])
+                let out = Command::new("/usr/bin/timeout")
+                    .args([PICK_SECONDS, "/usr/bin/zenity", "--file-selection", "--title", &title])
                     .stdin(Stdio::null())
                     .stderr(Stdio::null())
                     .output()
@@ -312,7 +326,7 @@ impl Broker {
                     Some(action)
                 };
                 args.extend(["--".to_string(), esc(&format!("{name}: {title}")), esc(&body)]);
-                let mut command = Command::new("notify-send");
+                let mut command = Command::new("/usr/bin/notify-send");
                 command.args(&args).stdin(Stdio::null()).stderr(Stdio::null());
                 match button {
                     None => {

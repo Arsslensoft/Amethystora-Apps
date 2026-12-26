@@ -89,6 +89,8 @@ impl Block {
 /// The note's Markdown as the sheet's blocks
 fn blocks(title: &str, body: &str, pictures: &HashMap<String, gdk::Texture>) -> Vec<Block> {
     let mut out = Vec::new();
+    // For the pictures written into the note itself: those of its attachments come read
+    let written = crate::picture::Pictures::new();
     // .print-sheet > h1 { margin: 0 0 0.6em; font: 700 26px/1.25 var(--display) }
     let mut heading = Block::text(glib::markup_escape_text(title).to_string(), 26.0, 32.5);
     heading.family = "Quicksand, Inter, sans-serif";
@@ -282,7 +284,7 @@ fn blocks(title: &str, body: &str, pictures: &HashMap<String, gdk::Texture>) -> 
                     Some(id) => format!("res://{id}/"),
                     None => url.clone(),
                 };
-                match pictures.get(&href).cloned().or_else(|| data_image(&href)) {
+                match pictures.get(&href).cloned().or_else(|| data_image(&href, &written)) {
                     Some(texture) => {
                         flush(&mut inline, &mut out, &lists, &mut item_marker, quote, None, &mut quote_opened);
                         let mut block = Block::text(String::new(), 15.0, 25.5);
@@ -300,9 +302,9 @@ fn blocks(title: &str, body: &str, pictures: &HashMap<String, gdk::Texture>) -> 
 }
 
 /// A picture written into the note as a data: address
-fn data_image(href: &str) -> Option<gdk::Texture> {
+fn data_image(href: &str, written: &crate::picture::Pictures) -> Option<gdk::Texture> {
     let (_, encoded) = href.strip_prefix("data:image/")?.split_once(";base64,")?;
-    gdk::Texture::from_bytes(&glib::Bytes::from_owned(crate::vault::unbase64(encoded))).ok()
+    written.texture(crate::vault::unbase64(encoded))
 }
 
 /// A block laid out at the page's width

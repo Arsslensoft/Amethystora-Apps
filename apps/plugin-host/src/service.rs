@@ -514,8 +514,8 @@ pub fn serve(env: Env) -> ExitCode {
                         std::thread::spawn(move || {
                             let file = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             let question = format!("Give “{}” to the plugin {}? It gets this file's contents, and nothing else of yours.", amethystora_plugin_host::output::clean(&file, 200), amethystora_plugin_host::output::clean(&name, 80));
-                            let yes = std::process::Command::new("timeout")
-                                .args(["120", "zenity", "--question", "--no-markup", "--title", "Give a file to a plugin", "--text", &question])
+                            let yes = std::process::Command::new("/usr/bin/timeout")
+                                .args(["120", "/usr/bin/zenity", "--question", "--no-markup", "--title", "Give a file to a plugin", "--text", &question])
                                 .stdin(std::process::Stdio::null())
                                 .status()
                                 .is_ok_and(|s| s.success());

@@ -725,7 +725,7 @@ impl Page for Authenticator {
         let clock = self.clock.clone();
         let above = self.list.above.clone();
         glib::spawn_future_local(async move {
-            let said = process::run("timedatectl", &["show", "-p", "NTPSynchronized", "--value"]).await;
+            let said = process::run("/usr/bin/timedatectl", &["show", "-p", "NTPSynchronized", "--value"]).await;
             let wrong = said.ok() && said.stdout.trim() == "no";
             clock.set_visible(wrong);
             above.set_visible(wrong);

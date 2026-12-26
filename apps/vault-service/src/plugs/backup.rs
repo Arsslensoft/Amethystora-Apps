@@ -56,7 +56,6 @@ fn keep(service: &mut Service, uid: u32, vault: &str, item: &BackupService, appr
     let name = name_of(item);
     let extra = extra_of(&name, &meta, &value);
     service.write_in(uid, vault, KIND_BACKUP_CODES, &item.id, extra, |store| store.put(KIND_BACKUP_CODES, &item.id, &name, &meta, approval, &value).map(|_| ())).map_err(Next::trouble)?;
-    service.touch(uid);
     Ok(())
 }
 
@@ -89,7 +88,9 @@ fn add_new(service: &mut Service, uid: u32, target: &str, item: BackupService, a
         return Err(Next::refuse(Refusal::TooLarge));
     }
     keep(service, uid, target, &item, approval)?;
-    Ok(Next::Answer(json!({"ok": true, "id": item.id, "vault": target, "added": item.codes.len(), "repeats": added.repeats, "over_limit": added.over_limit, "total": item.codes.len()})))
+    let answer = Next::Answer(json!({"ok": true, "id": item.id, "vault": target, "added": item.codes.len(), "repeats": added.repeats, "over_limit": added.over_limit, "total": item.codes.len()}));
+    service.added(uid, &answer);
+    Ok(answer)
 }
 
 /// The codes parsed in the client, from a paste, a file or a PDF. A new service, or more for one held.

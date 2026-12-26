@@ -147,11 +147,11 @@ pub const SCOPE_ARGS: &[&str] = &[
 
 /// The whole command line: the scope, then bubblewrap
 pub fn command_line(spec: &Spec) -> Vec<String> {
-    let mut line = vec![s("systemd-run")];
+    let mut line = vec![s("/usr/bin/systemd-run")];
     line.extend(SCOPE_ARGS.iter().map(|x| s(x)));
     line.push(s("--description"));
     line.push(format!("Plugin {}", spec.id));
-    line.push(s("bwrap"));
+    line.push(s("/usr/bin/bwrap"));
     line.extend(bwrap_args(spec));
     line
 }
@@ -234,9 +234,9 @@ mod tests {
         assert!(has(&a, &["--setenv", "HTTPS_PROXY", "http://127.0.0.1:3128"]));
         assert!(has(&a, &["--", "/usr/libexec/amethystora-plugin-host", "shim", "/proxy/proxy.sock", "--", "./run.sh", "a"]));
         let line = command_line(&spec(&command, &[], None, &[], None));
-        assert_eq!(&line[..3], ["systemd-run", "--user", "--scope"]);
+        assert_eq!(&line[..3], ["/usr/bin/systemd-run", "--user", "--scope"]);
         assert!(line.iter().any(|x| *x == format!("--slice={SLICE}")));
-        assert!(has(&line, &["-p", "MemoryMax=256M", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", "-p", "CPUQuota=25%", "-p", "TasksMax=64"]) && has(&line, &["bwrap", "--unshare-all"]));
+        assert!(has(&line, &["-p", "MemoryMax=256M", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", "-p", "CPUQuota=25%", "-p", "TasksMax=64"]) && has(&line, &["/usr/bin/bwrap", "--unshare-all"]));
     }
 
     #[test]

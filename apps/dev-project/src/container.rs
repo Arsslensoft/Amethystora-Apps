@@ -2,6 +2,7 @@
 //! rootless podman). What the files would run or reach on this computer is shown first and asked about, and asked again when a
 //! file changed; what the container is built from may add its own, which is shown after the build and before the start.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
@@ -18,12 +19,10 @@ use crate::util::{self, clean, say, tr, trf};
 const USAGE: &str = "usage: ame dev container up|shell|editor [FOLDER]";
 const MOST_CONFIG: u64 = 256 * 1024;
 const MOST_FILES: usize = 64;
-const PODMAN: [&str; 4] = [
-    "--docker-path",
-    "podman",
-    "--docker-compose-path",
-    "podman-compose",
-];
+/// The one program that reads compose files, for the question and for the run: `podman compose` would pick whichever it finds
+/// first, and two of them make different things of the same files
+const COMPOSE: &str = "/usr/libexec/docker/cli-plugins/docker-compose";
+const PODMAN: [&str; 4] = ["--docker-path", "podman", "--docker-compose-path", COMPOSE];
 
 #[derive(Debug)]
 pub struct Found {
@@ -64,16 +63,224 @@ pub fn find(folder: &Path) -> Result<Found, String> {
             "devcontainer.json leads outside the folder, so nothing is run.",
         ));
     }
+    // The reference program puts names after this folder as text, and the system would follow the link first
+    let base = config.parent().unwrap_or(&folder);
+    if fs::canonicalize(base).ok().as_deref() != Some(base) {
+        return Err(tr(
+            "The folder of devcontainer.json is a link, so the files it names could be others than the ones shown. Nothing is run.",
+        ));
+    }
     let text = util::read_text(&config, MOST_CONFIG)
         .map_err(|_| tr("devcontainer.json could not be read (a link, or too large)."))?;
     let json = jsonc::parse(&text)
         .filter(Value::is_object)
         .ok_or_else(|| tr("devcontainer.json is not valid."))?;
-    Ok(Found {
+    let found = Found {
         folder,
         config,
         json,
-    })
+    };
+    checked(&found)?;
+    Ok(found)
+}
+
+/// A name as the reference program reads it: after the folder of devcontainer.json, its `..` taken out as text
+fn named(base: &Path, name: &str) -> PathBuf {
+    util::plain(&base.join(name))
+}
+
+/// A key the reference program would take as an object's prototype: what is under it counts there and is not seen here
+fn prototype(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(prototype),
+        Value::Object(map) => map
+            .iter()
+            .any(|(key, member)| key == "__proto__" || prototype(member)),
+        _ => false,
+    }
+}
+
+/// Every text of a value, the names of its members left out
+fn texts(value: &Value) -> Vec<&str> {
+    match value {
+        Value::String(text) => vec![text],
+        Value::Array(items) => items.iter().flat_map(texts).collect(),
+        Value::Object(map) => map.values().flat_map(texts).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// What the question that follows could not show is refused: an image built from more than the folder, a file whose name is only
+/// known once variables are put in, and compose files the program would find by itself
+fn checked(found: &Found) -> Result<(), String> {
+    let json = &found.json;
+    let base = found.config.parent().unwrap_or(&found.folder);
+    if prototype(json) {
+        return Err(tr(
+            "devcontainer.json has a __proto__ key, which hides what it asks for, so nothing is run.",
+        ));
+    }
+    if let Some(compose) = json.get("dockerComposeFile") {
+        let files = list(compose);
+        if files.is_empty() || files.iter().any(|f| !f.is_string()) {
+            return Err(tr(
+                "devcontainer.json does not name its compose files (dockerComposeFile), so what would run cannot be shown and nothing is run.",
+            ));
+        }
+    }
+    // Of two of these, the program builds one and starts another, so the image asked about would not be the one that runs
+    let kinds = [
+        json.get("dockerComposeFile").is_some(),
+        json.get("image").is_some(),
+        json.get("dockerFile").is_some() || json["build"].get("dockerfile").is_some(),
+    ];
+    if kinds.into_iter().filter(|there| *there).count() > 1 {
+        return Err(tr(
+            "devcontainer.json names more than one thing to start from (image, dockerFile, dockerComposeFile), so what would run cannot be told and nothing is run. Keep one of them.",
+        ));
+    }
+    let contexts = [&json["context"], &json["build"]["context"]];
+    let names = [
+        &json["dockerComposeFile"],
+        &json["dockerFile"],
+        &json["build"]["dockerfile"],
+    ];
+    if names
+        .into_iter()
+        .chain(contexts)
+        .flat_map(texts)
+        .any(|name| name.contains("${"))
+    {
+        return Err(tr(
+            "devcontainer.json names a file or a folder to build from with a variable in it, so what it is cannot be shown and nothing is run.",
+        ));
+    }
+    // Without a context it is the folder the Dockerfile is in
+    let dockerfiles = [&json["dockerFile"], &json["build"]["dockerfile"]];
+    let from = |value: &Value| value.as_str().map(|name| named(base, name));
+    for (context, folder) in contexts.into_iter().map(|c| (c, from(c))).chain(
+        dockerfiles
+            .into_iter()
+            .map(|d| (d, from(d).and_then(|f| f.parent().map(Path::to_path_buf)))),
+    ) {
+        if !context.is_null() && !folder.is_some_and(|f| util::inside(&found.folder, &f)) {
+            return Err(trf(
+                "The image would be built from a folder outside this project ({folder}), and could read all of it. Nothing is run. If it is part of the project, run this in the folder above.",
+                &[("folder", &shown(context))],
+            ));
+        }
+    }
+    leads_out(found, base, json)
+}
+
+/// Refuses a path that looks like the project's own and is a link out of it: the question would show the harmless name. podman
+/// starts from the project's folder and the reference program from the configuration's, so a name is tried after both
+fn leads_out(found: &Found, base: &Path, value: &Value) -> Result<(), String> {
+    let folder = found.folder.display().to_string();
+    let name = found.folder.file_name().unwrap_or_default();
+    for text in texts(value) {
+        let text = text
+            .replace("${localWorkspaceFolder}", &folder)
+            .replace("${localWorkspaceFolderBasename}", &name.to_string_lossy());
+        for part in std::iter::once(text.as_str()).chain(text.split([':', '=', ',', '\n'])) {
+            let part = part.trim().trim_matches(['"', '\'']);
+            // The name joined to its option: -v./data
+            let joined = part
+                .strip_prefix('-')
+                .filter(|rest| !rest.starts_with('-'))
+                .and_then(|rest| rest.split_once('v'))
+                .map(|(_, path)| path);
+            for part in [Some(part), joined].into_iter().flatten() {
+                for start in [base, &found.folder] {
+                    let whole = start.join(part);
+                    let path = util::plain(&whole);
+                    if part.is_empty() || !path.starts_with(&found.folder) {
+                        continue;
+                    }
+                    // `..` as text, and as the system takes it, after the links before it
+                    if [path, whole].iter().any(|path| {
+                        fs::canonicalize(path).is_ok_and(|real| !real.starts_with(&found.folder))
+                    }) {
+                        return Err(trf(
+                            "{file} is a link that leads outside this project, so nothing is run.",
+                            &[("file", &shown(&Value::from(part)))],
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The project's name for compose, as the reference program makes it: from the folder of the first compose file
+fn project_name(found: &Found) -> String {
+    let files = named_files(found);
+    let folder = files.first().and_then(|f| f.parent()).unwrap_or(&found.folder);
+    let last = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = match (last(folder), folder.parent()) {
+        (own, Some(above)) if own == ".devcontainer" => format!("{}_devcontainer", last(above)),
+        (own, _) => own,
+    };
+    let name: String = name
+        .to_lowercase()
+        .chars()
+        .filter(|c| matches!(c, 'a'..='z' | '0'..='9' | '-' | '_'))
+        .collect();
+    let name = name.trim_start_matches(['-', '_']);
+    let name = if name.is_empty() { "project" } else { name };
+    name.to_string()
+}
+
+/// Where and with what the engine is started, the same for the question and for the run: a compose file can read any of it
+fn engine(command: &mut Command, found: &Found, tmp: &Path) {
+    command
+        .current_dir(&found.folder)
+        // The folder's files stay the person's inside a rootless container
+        .env("PODMAN_USERNS", "keep-id")
+        .env("PODMAN_COMPOSE_PROVIDER", COMPOSE)
+        .env("COMPOSE_PROJECT_NAME", project_name(found))
+        // Nothing is fetched before the person has said yes, and no file from elsewhere is one they were shown
+        .env("COMPOSE_EXPERIMENTAL_GIT_REMOTE", "false")
+        .env("COMPOSE_EXPERIMENTAL_OCI_REMOTE", "false")
+        .env("TMPDIR", tmp);
+}
+
+fn temporary() -> PathBuf {
+    util::cache().join("container-tmp")
+}
+
+/// What the compose files come to, by the program that will run them: with what they include or extend, every profile's services
+/// and the variables put in. It is shown, asked about and remembered. Empty without compose files.
+fn composed(found: &Found) -> Result<String, String> {
+    let base = found.config.parent().unwrap_or(&found.folder);
+    let files: Vec<PathBuf> = list(&found.json["dockerComposeFile"])
+        .into_iter()
+        .filter_map(Value::as_str)
+        .map(|name| named(base, name))
+        .collect();
+    if files.is_empty() {
+        return Ok(String::new());
+    }
+    let mut command = Command::new(PODMAN[1]);
+    engine(&mut command, found, &temporary());
+    command.arg("compose");
+    for file in &files {
+        command.arg("-f").arg(file);
+    }
+    let text = util::output(command.args(["--profile", "*", "config", "--format", "json"]))
+        .ok_or_else(|| tr("The compose files could not be read, so nothing is run. Files taken from the network (include) are not."))?;
+    compose_checked(found, &text)?;
+    Ok(text)
+}
+
+fn compose_checked(found: &Found, text: &str) -> Result<(), String> {
+    let whole = Some(text)
+        .filter(|text| text.len() as u64 <= MOST_CONFIG)
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .filter(|whole| whole["services"].is_object())
+        .ok_or_else(|| tr("A compose file could not be read, so nothing is run."))?;
+    leads_out(found, &found.folder, &whole)
 }
 
 fn list(value: &Value) -> Vec<&Value> {
@@ -92,7 +299,7 @@ pub fn named_files(found: &Found) -> Vec<PathBuf> {
         .into_iter()
         .chain([&json["dockerFile"], &json["build"]["dockerfile"]])
         .filter_map(Value::as_str)
-        .map(|name| base.join(name))
+        .map(|name| named(base, name))
         .take(MOST_FILES)
         .collect()
 }
@@ -117,9 +324,70 @@ fn shown(value: &Value) -> String {
     out
 }
 
+/// The keys whose commands run in the container
+const INSIDE: [&str; 5] = [
+    "onCreateCommand",
+    "updateContentCommand",
+    "postCreateCommand",
+    "postStartCommand",
+    "postAttachCommand",
+];
+
+/// Keys that reach nothing of this computer: names, what holds inside the container, and an editor's own settings. Any other
+/// is shown.
+const HARMLESS: [&str; 23] = [
+    "$schema",
+    "name",
+    "context", // checked before: a folder of the project
+    "workspaceFolder",
+    "service",
+    "remoteUser",
+    "containerUser",
+    "updateRemoteUserUID",
+    "containerEnv",
+    "remoteEnv",
+    "userEnvProbe",
+    "overrideCommand",
+    "shutdownAction",
+    "init",
+    "waitFor",
+    "hostRequirements", // its GPU is shown
+    "overrideFeatureInstallOrder",
+    "portsAttributes",
+    "otherPortsAttributes",
+    "secrets",
+    "customizations",
+    "extensions",
+    "settings",
+];
+
+/// The variables of this computer a value reads, in both forms the reference program takes
+fn variables(value: &Value) -> BTreeSet<String> {
+    let whole = value.to_string();
+    ["${localEnv:", "${env:"]
+        .into_iter()
+        .flat_map(|form| whole.split(form).skip(1))
+        .map(|rest| {
+            rest.chars()
+                .take_while(|c| !matches!(c, '}' | ':'))
+                .collect()
+        })
+        .collect()
+}
+
+fn reads(variables: &BTreeSet<String>) -> Option<String> {
+    let names: Vec<&str> = variables.iter().map(String::as_str).collect();
+    (!names.is_empty()).then(|| {
+        trf(
+            "reads these variables of yours: {names}",
+            &[("names", &shown(&Value::from(names.join(", "))))],
+        )
+    })
+}
+
 /// What the configuration runs or reaches on this computer, a line each, and what it runs in the container
 pub fn reaches(json: &Value) -> (Vec<String>, Vec<String>) {
-    let (mut here, mut inside) = (Vec::new(), Vec::new());
+    let (mut here, mut inside, mut known) = (Vec::new(), Vec::new(), Vec::new());
     for (key, what) in [
         (
             "initializeCommand",
@@ -137,6 +405,10 @@ pub fn reaches(json: &Value) -> (Vec<String>, Vec<String>) {
             "dockerComposeFile",
             tr("starts the services of a compose file (shown below)"),
         ),
+        (
+            "runServices",
+            tr("starts these services of the compose files"),
+        ),
         ("build", tr("builds an image")),
         ("dockerFile", tr("builds an image")),
         ("image", tr("starts from the image")),
@@ -146,39 +418,30 @@ pub fn reaches(json: &Value) -> (Vec<String>, Vec<String>) {
         ),
     ] {
         let value = &json[key];
+        known.push(key);
         if !value.is_null() && value != &json!(false) {
             here.push(format!("{key} ({what}): {}", shown(value)));
         }
     }
-    let whole = json.to_string();
-    let mut rest = whole.as_str();
-    let mut variables = std::collections::BTreeSet::new();
-    while let Some(at) = rest.find("${localEnv:") {
-        rest = &rest[at + "${localEnv:".len()..];
-        variables.insert(
-            rest.chars()
-                .take_while(|c| !matches!(c, '}' | ':'))
-                .collect::<String>(),
-        );
+    if !matches!(
+        json["hostRequirements"]["gpu"],
+        Value::Null | Value::Bool(false)
+    ) {
+        here.push(tr("hostRequirements: gives it this computer's GPU"));
     }
-    if !variables.is_empty() {
-        here.push(trf(
-            "reads these variables of yours: {names}",
-            &[(
-                "names",
-                &shown(&Value::from(
-                    variables.into_iter().collect::<Vec<_>>().join(", "),
-                )),
-            )],
-        ));
+    here.extend(reads(&variables(json)));
+    known.extend(INSIDE);
+    for (key, value) in json.as_object().into_iter().flatten() {
+        if !known.contains(&key.as_str()) && !HARMLESS.contains(&key.as_str()) {
+            here.push(format!(
+                "{} ({}): {}",
+                shown(&Value::from(key.as_str())),
+                tr("not known here: the devcontainer program may act on it"),
+                shown(value)
+            ));
+        }
     }
-    for key in [
-        "onCreateCommand",
-        "updateContentCommand",
-        "postCreateCommand",
-        "postStartCommand",
-        "postAttachCommand",
-    ] {
+    for key in INSIDE {
         if !json[key].is_null() {
             inside.push(format!("{key}: {}", shown(&json[key])));
         }
@@ -186,8 +449,9 @@ pub fn reaches(json: &Value) -> (Vec<String>, Vec<String>) {
     (here, inside)
 }
 
-/// A digest of every file that decides what is run: the configuration, its folder, and what it names
-pub fn digest(found: &Found) -> Result<String, String> {
+/// A digest of all that decides what is run: the configuration, its folder, the files it names, and what the compose files come
+/// to (`composed`)
+pub fn digest(found: &Found, composed: &str) -> Result<String, String> {
     let mut files = vec![found.config.clone()];
     files.extend(named_files(found));
     let mut pending = vec![found.folder.join(".devcontainer")];
@@ -222,6 +486,7 @@ pub fn digest(found: &Found) -> Result<String, String> {
         hash.update([0]);
         hash.update(Sha256::digest(bytes));
     }
+    hash.update(Sha256::digest(composed));
     Ok(hex(&hash.finalize()))
 }
 
@@ -256,8 +521,8 @@ fn approve(folder: &Path, files: &str, image: &str) {
     );
 }
 
-/// What an image's devcontainer.metadata label adds that reaches this computer
-pub fn image_reaches(label: &str) -> Vec<String> {
+/// What an image's devcontainer.metadata label adds that reaches this computer. `config` was shown already.
+pub fn image_reaches(label: &str, config: &Value) -> Vec<String> {
     let entries: Vec<Value> = match serde_json::from_str::<Value>(label) {
         Ok(Value::Array(items)) => items,
         Ok(one) if one.is_object() => vec![one],
@@ -283,6 +548,13 @@ pub fn image_reaches(label: &str) -> Vec<String> {
             }
         }
     }
+    let gpu = |value: &Value| !matches!(value["hostRequirements"]["gpu"], Value::Null | Value::Bool(false));
+    if entries.iter().any(gpu) && !gpu(config) {
+        out.push(tr("hostRequirements: gives it this computer's GPU"));
+    }
+    let shown_before = variables(config);
+    let more = variables(&Value::from(entries));
+    out.extend(reads(&more.difference(&shown_before).cloned().collect()));
     out
 }
 
@@ -296,7 +568,7 @@ fn section(title: &str, lines: &[String]) {
 }
 
 /// Shows what the files would do and asks, unless these same files were already said yes to
-fn consent(found: &Found, files: &str) -> Result<(), String> {
+fn consent(found: &Found, files: &str, composed: &str) -> Result<(), String> {
     if approved(&found.folder)["files"].as_str() == Some(files) {
         say(&tr("These files are the ones you said yes to before."));
         return Ok(());
@@ -313,7 +585,7 @@ fn consent(found: &Found, files: &str) -> Result<(), String> {
         .iter()
         .filter_map(|f| f.as_str())
     {
-        let path = found.config.parent().unwrap_or(&found.folder).join(file);
+        let path = named(found.config.parent().unwrap_or(&found.folder), file);
         let text = util::read_text(&path, MOST_CONFIG)
             .map_err(|_| tr("A compose file could not be read, so nothing is run."))?;
         section(
@@ -324,6 +596,13 @@ fn consent(found: &Found, files: &str) -> Result<(), String> {
                 .collect::<Vec<_>>(),
         );
     }
+    section(
+        &tr("What the compose files come to, with what they include and your variables put in:"),
+        &composed
+            .lines()
+            .map(|l| shown(&Value::from(l)))
+            .collect::<Vec<_>>(),
+    );
     if found.json["workspaceMount"].is_null() && found.json["dockerComposeFile"].is_null() {
         say(&trf(
             "\nThe folder is mounted into the container, which can change everything in it. It is labelled for containers; restorecon -RF {folder} puts the labels back.",
@@ -388,10 +667,8 @@ pub fn devcontainer(
         .arg("--workspace-folder")
         .arg(&found.folder)
         .arg("--config")
-        .arg(&found.config)
-        // The folder's files stay the person's inside a rootless container
-        .env("PODMAN_USERNS", "keep-id")
-        .env("TMPDIR", tmp);
+        .arg(&found.config);
+    engine(&mut command, found, tmp);
     if let Some(overridden) = overridden {
         command.arg("--override-config").arg(overridden);
     }
@@ -466,8 +743,9 @@ fn up(folder: &Path) -> Result<(), String> {
             "Your home folder cannot be a container's workspace. Run it in a project.",
         ));
     }
-    let files = digest(&found)?;
-    consent(&found, &files)?;
+    let compose = composed(&found)?;
+    let files = digest(&found, &compose)?;
+    consent(&found, &files, &compose)?;
     let program = util::fetch("brew", "devcontainer")?;
     // What is run is what was shown: the program reads this copy, not the repository's file again
     let runtime = util::runtime().map_err(|e| e.to_string())?;
@@ -475,45 +753,47 @@ fn up(folder: &Path) -> Result<(), String> {
     let _temporary = Temporary(vec![overridden.clone()]);
     util::write_new(&overridden, labelled(&found.json).to_string().as_bytes())
         .map_err(|e| e.to_string())?;
-    let tmp = util::cache().join("container-tmp");
+    let tmp = temporary();
     let user = util::username().ok_or_else(|| tr("The container could not be made."))?;
     no_fetch(&tmp, &user).map_err(|e| e.to_string())?;
     let mut added = String::new();
-    if found.json["dockerComposeFile"].is_null() {
-        let built = outcome(&mut devcontainer(&program, "build", &found, None, &tmp))?;
-        let names: Vec<&str> = list(&built["imageName"])
-            .iter()
-            .filter_map(|n| n.as_str())
-            .collect();
-        let name = names
-            .first()
-            .copied()
-            .or_else(|| found.json["image"].as_str())
-            .ok_or_else(|| tr("The container could not be made."))?;
-        if util::output(Command::new("podman").args(["image", "exists", "--", name])).is_none() {
-            let _ = Command::new("podman").args(["pull", "--", name]).status();
-        }
-        let label = util::output(Command::new("podman").args([
-            "image",
-            "inspect",
-            "--format",
-            "{{ index .Config.Labels \"devcontainer.metadata\" }}",
-            "--",
-            name,
-        ]))
-        .ok_or_else(|| tr("The image could not be looked at, so the container is not started."))?;
-        let more = image_reaches(label.trim());
-        if !more.is_empty() {
-            added = hex(&Sha256::digest(more.join("\n").as_bytes()));
-            if approved(&found.folder)["image"].as_str() != Some(added.as_str()) {
-                section(&tr("The image and its features also ask for this:"), &more);
-                if !util::confirm(&tr("Start it with these?")) {
-                    return Err(tr("Nothing was started."));
-                }
+    let built = outcome(&mut devcontainer(&program, "build", &found, None, &tmp))?;
+    // With compose files it is the image of the service, which the program made with the same label
+    let compose_image = !found.json["dockerComposeFile"].is_null();
+    let names: Vec<&str> = list(&built["imageName"])
+        .iter()
+        .filter_map(|n| n.as_str())
+        .collect();
+    let name = names
+        .first()
+        .copied()
+        .or_else(|| found.json["image"].as_str().filter(|_| !compose_image))
+        .ok_or_else(|| tr("The container could not be made."))?;
+    if !compose_image
+        && util::output(Command::new("podman").args(["image", "exists", "--", name])).is_none()
+    {
+        let _ = Command::new("podman").args(["pull", "--", name]).status();
+    }
+    let label = util::output(Command::new("podman").args([
+        "image",
+        "inspect",
+        "--format",
+        "{{ index .Config.Labels \"devcontainer.metadata\" }}",
+        "--",
+        name,
+    ]))
+    .ok_or_else(|| tr("The image could not be looked at, so the container is not started."))?;
+    let more = image_reaches(label.trim(), &found.json);
+    if !more.is_empty() {
+        added = hex(&Sha256::digest(more.join("\n").as_bytes()));
+        if approved(&found.folder)["image"].as_str() != Some(added.as_str()) {
+            section(&tr("The image and its features also ask for this:"), &more);
+            if !util::confirm(&tr("Start it with these?")) {
+                return Err(tr("Nothing was started."));
             }
         }
     }
-    if digest(&found)? != files {
+    if digest(&found, &composed(&found)?)? != files {
         return Err(tr(
             "The files changed while the image was built, so nothing is started. Run it again.",
         ));

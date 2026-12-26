@@ -116,12 +116,24 @@ fn a_token_goes_where_one_is_carried_and_nowhere_else() {
     for sent in [
         format!("X-Note: {STAND}"), format!("User-Agent: {STAND}"), format!("Cookie: t={STAND}"), format!("Referer: https://a/{STAND}"),
         format!("Authorization: Bearer x{STAND}"), format!("Authorization: Bearer {STAND} {STAND}"), format!("Authorization: Basic {}", basic(&format!("a:x{STAND}"))),
+        // Names that only end like a token's, which a site keeps, shows or passes on (audit 2026-12-26, A-1)
+        format!("Idempotency-Key: {STAND}"), format!("Sec-WebSocket-Key: {STAND}"), format!("Surrogate-Key: {STAND}"), format!("X-CSRF-Token: {STAND}"),
+        format!("X-Continuation-Token: {STAND}"), format!("X-Note-Api-Key: {STAND}"), format!("X-Api-Key-Token: {STAND}"),
         "Authorization: Basic !!!".into(), "Authorization: Bearer another".into(), format!("X-Api-Key: a{STAND}"),
     ] {
         let (request, needles) = given(&format!("{sent}\n"));
         assert!(needles.is_empty() && !String::from_utf8_lossy(&head_bytes("", &request.fields)).contains(REAL), "{sent}");
         assert_eq!(all(&request.fields, "accept-encoding").collect::<Vec<_>>(), [b"gzip"]);
     }
+}
+
+#[test]
+fn the_headers_that_services_sign_in_by_take_a_token() {
+    for name in ["Authorization", "x-api-key", "API-Key", "X-Auth-Token", "PRIVATE-TOKEN", "JOB-TOKEN", "x-goog-api-key", "X-Figma-Token", "X-Auth-Key", "X-Vault-Token", "DD-API-KEY"] {
+        let (request, needles) = given(&format!("{name}: {STAND}\n"));
+        assert!(!needles.is_empty() && all(&request.fields, name).collect::<Vec<_>>() == [REAL.as_bytes()], "{name}");
+    }
+    assert!(SIGNS_IN.iter().all(|name| *name == name.to_ascii_lowercase()));
 }
 
 #[test]
@@ -211,6 +223,30 @@ struct Site {
     authority: Authority,
 }
 
+/// The program's end, which counts the greetings (ClientHello) it sends
+#[derive(Debug)]
+struct Greeting(UnixStream, Arc<std::sync::atomic::AtomicUsize>);
+
+impl Read for Greeting {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(into)
+    }
+}
+
+impl Write for Greeting {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        // A second one may follow the compatibility record of six bytes in one write
+        let greets = |at: usize| bytes.get(at) == Some(&22) && bytes.get(at + 5) == Some(&1);
+        if greets(0) || (bytes.first() == Some(&20) && greets(6)) {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
 /// NAME is what its certificate says it is
 fn site(name: &'static str, answer: fn(&str) -> String) -> Site {
     let own = Authority::new().unwrap();
@@ -270,6 +306,61 @@ fn talk(site: &Site, read: bool, trusts: bool, text: &str) -> (String, Vec<Event
         String::from_utf8(said).unwrap()
     });
     (said, told.into_inner().unwrap())
+}
+
+/// The closed run's proxy (`--net list`) with a site of the test's own behind every address. Audit 2026-12-26: it lets a listed host
+/// through (A-6), and only to the site that was named to it, by a real client's greeting (A-2)
+#[test]
+fn a_list_lets_its_hosts_through_and_a_connection_to_no_other() {
+    use crate::sandbox::closed::{Asked, list_proxy};
+    let there = site(HOST, hello);
+    let port = there.port;
+    let asked = Arc::new(Mutex::new(Asked::default()));
+    let proxy = list_proxy(vec![HOST.into()], &asked, Box::new(|_, _| Ok(vec!["8.8.8.8".parse().unwrap()])), Box::new(move |_, _| TcpStream::connect(("127.0.0.1", port))));
+    let greetings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    // GROUPS are the keys the client knows, and it sends one of the first: a site that wants another asks for a second greeting
+    let ask = |named: Option<&str>, groups: &str| -> String {
+        let (mut mine, theirs) = UnixStream::pair().unwrap();
+        let serving = proxy.clone();
+        std::thread::spawn(move || serving.handle(theirs));
+        mine.write_all(format!("CONNECT {HOST}:443 HTTP/1.1\r\n\r\n").as_bytes()).unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            mine.read_exact(&mut byte).unwrap();
+            head.extend(byte);
+        }
+        let head = String::from_utf8(head).unwrap();
+        if !head.starts_with("HTTP/1.1 200") {
+            return head;
+        }
+        let mut program = SslConnector::builder(SslMethod::tls_client()).unwrap();
+        program.set_verify(openssl::ssl::SslVerifyMode::NONE);
+        program.set_groups_list(groups).unwrap();
+        let config = program.build().configure().unwrap().verify_hostname(false).use_server_name_indication(named.is_some());
+        let mut tls = match config.connect(named.unwrap_or(HOST), Greeting(mine, greetings.clone())) {
+            Ok(tls) => tls,
+            Err(error) => return format!("no connection: {error}"),
+        };
+        tls.write_all(format!("GET / HTTP/1.1\r\nHost: {HOST}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        let mut said = [0; 15];
+        tls.read_exact(&mut said).unwrap();
+        String::from_utf8_lossy(&said).into_owned()
+    };
+    assert!(amethystora_net_proxy::proxy::own_addresses().is_some(), "this test needs /usr/bin/ip, as the proxy does");
+    assert_eq!(ask(Some(HOST), "X25519:P-256"), "HTTP/1.1 200 OK");
+    assert_eq!(greetings.swap(0, std::sync::atomic::Ordering::SeqCst), 1);
+    // A key of a kind the site does not take first
+    assert_eq!(ask(Some(HOST), "brainpoolP256r1tls13:P-256"), "HTTP/1.1 200 OK", "with a second greeting");
+    assert_eq!(greetings.load(std::sync::atomic::Ordering::SeqCst), 2, "no second greeting was asked for");
+    assert_eq!(asked.lock().unwrap().hosts, [HOST]);
+    assert!(proxy.refused.lock().unwrap().is_empty());
+    let before = there.heads.lock().unwrap().len();
+    for named in [Some("other.example.org"), None] {
+        let said = ask(named, "X25519:P-256");
+        assert!(said.starts_with("no connection") && said.contains("unrecognized name"), "{said}");
+    }
+    assert_eq!((there.heads.lock().unwrap().len(), proxy.refused.lock().unwrap().len()), (before, 2));
 }
 
 fn hello(_: &str) -> String {

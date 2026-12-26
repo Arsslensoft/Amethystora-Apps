@@ -137,8 +137,16 @@ fn a_refusal_is_kept_counted_and_said_and_an_answer_holds_at_once() {
     assert_eq!(held.way("new.example.org", CURL), Way::Refused);
     held.0.answered("once", "new.example.org", None);
     assert!(held.way("new.example.org", "") == Way::Through && held.0.hosts().contains(&"new.example.org".to_string()));
-    held.0.answered("once", "git.example.org", Some("curl".into()));
+    held.0.answered("once", "git.example.org", Some(caller(CURL)));
     assert_eq!((held.way("git.example.org", CURL), held.way("git.example.org", "fixed /usr/bin/node")), (Way::Through, Way::Refused));
+    // The program that asked, and not a file of the agent's with its name, nor one that is not known (audit 2026-12-26, A-5)
+    for other in ["own /home/a/curl", "own /usr/bin/curl", "fixed /opt/x/curl", ""] {
+        assert_eq!(held.way("git.example.org", other), Way::Refused, "{other}");
+    }
+    // An answer to one that was not known is not an answer for all
+    let unknown = Held(keeper(&["git.example.org,by=git"], Vec::new(), true));
+    unknown.0.answered("once", "git.example.org", Some(caller("")));
+    assert_eq!(unknown.way("git.example.org", CURL), Way::Refused);
     // What was allowed since is not said again at the end. The question's own kill is of nobody here
     let said = held.0.end();
     assert!(said.len() == 3 && said[0].contains("]0;xevil:25") && !said.iter().any(|line| line.contains("new.example.org")), "{said:?}");

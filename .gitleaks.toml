@@ -29,3 +29,14 @@ regexes = [
     '''AKIAABCDEFGHIJKLMNOP''',
     '''-----BEGIN (OPENSSH )?PRIVATE KEY-----(\\n"|\{\})''',
 ]
+
+[[allowlists]]
+description = "The made-up run number a test of the CI filter names containers with: no secret"
+condition = "AND"
+regexTarget = "match"
+paths = [
+    '''^apps/dev-project/src/docker/tests\.rs$''',
+]
+regexes = [
+    '''fedcba9876543210''',
+]

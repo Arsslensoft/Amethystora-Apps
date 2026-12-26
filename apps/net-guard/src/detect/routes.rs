@@ -119,6 +119,7 @@ impl Routes {
                 },
                 allow: Some(format!("{} {what}", link.uuid)),
                 subject: None,
+                about: "",
                 uuid: Some(link.uuid.clone()),
             });
         }
@@ -144,6 +145,7 @@ impl Routes {
             ),
             allow: Some(link.uuid.clone()),
             subject: None,
+            about: "",
             uuid: Some(link.uuid.clone()),
         });
     }

@@ -241,7 +241,7 @@ fn random_base64(count: usize) -> String {
 
 /// The one security key plugged in
 fn security_key() -> Result<String, u8> {
-    let listed = fido("fido2-token", &["-L"], &[])?;
+    let listed = fido("/usr/bin/fido2-token", &["-L"], &[])?;
     let devices: Vec<&String> = listed.iter().filter(|line| line.contains(": vendor=0x")).collect();
     match devices.as_slice() {
         [one] => Ok(one.split(": vendor=0x").next().unwrap_or_default().to_string()),
@@ -253,7 +253,7 @@ fn security_key() -> Result<String, u8> {
 /// a vault, and this asks with the PIN required
 fn security_key_secret(device: &str, credential: &str, salt: &str) -> Result<Zeroizing<Vec<u8>>, u8> {
     let lines = [random_base64(32), RELYING_PARTY.to_string(), credential.to_string(), salt.to_string()];
-    let printed = fido("fido2-assert", &["-G", "-h", "-t", "pin=true", device], &lines)?;
+    let printed = fido("/usr/bin/fido2-assert", &["-G", "-h", "-t", "pin=true", device], &lines)?;
     let secret = printed.get(4).map(String::as_str).unwrap_or("");
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.decode(secret).map(Zeroizing::new).map_err(|_| 6u8)
@@ -372,7 +372,7 @@ fn add_security_key(args: &Args) -> Result<(), u8> {
     // SAFETY: getuid cannot fail
     let user = unsafe { libc::getuid() }.to_string();
     let lines = [random_base64(32), RELYING_PARTY.to_string(), user, random_base64(16)];
-    let made = fido("fido2-cred", &["-M", "-h", "-c", "3", &device], &lines)?;
+    let made = fido("/usr/bin/fido2-cred", &["-M", "-h", "-c", "3", &device], &lines)?;
     let credential = made.get(4).ok_or(6u8)?.clone();
     let salt = random_base64(32);
     let secret = security_key_secret(&device, &credential, &salt)?;
