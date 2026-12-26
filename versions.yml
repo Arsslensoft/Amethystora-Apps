@@ -6,4 +6,4 @@
 #   (layers/contract-files). Renovate moves it along main once a week. A change that needs both repositories names the
 #   commit of its pull request there: CONTRIBUTING.md, "A change in both repositories".
 fedora: "45"
-amethystora: "c4e70b1673b2dddcee0f37829c5bf3174d6df5f2"
+amethystora: "b7f8c918ee8dc02666a86686b264291c7c65962c"
