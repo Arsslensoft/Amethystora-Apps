@@ -230,6 +230,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "amethystora-mask"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "amethystora-move"
 version = "1.0.0"
 dependencies = [

@@ -1,0 +1,16 @@
+# amethystora-mask: runs a native app with a made-up computer around it: its own machine-id, network address, home and account
+# name, and none of this computer's serials (the anti-fingerprinting plan, part B). A PROTOTYPE: build-apps.sh does not build
+# it and no image has it, until the gate of that plan is met and the maintainer decides. `amethystora-mask probe` is the gate's
+# first half: it looks for this computer's own values from inside.
+[package]
+name = "amethystora-mask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# unshare, memfd_create, pidfd_open and a signal's disposition: what the standard library has no call for
+libc = { workspace = true }
