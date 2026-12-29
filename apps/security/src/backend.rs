@@ -448,6 +448,33 @@ pub struct Hardening {
     pub level: String,
     pub levels: Option<Vec<String>>,
     pub arguments: Option<Vec<Argument>>,
+    /// The tracker blocker beside anti-fingerprint, while that switch is on
+    pub trackers: Option<Trackers>,
+}
+
+/// What `amethystora-anti-fingerprint status --json` says of the tracker blocker
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Trackers {
+    /// on, paused, off, missing (the image does not have it yet) or failed
+    pub blocker: String,
+    /// How many names are blocked, each with everything under it
+    pub names: u64,
+}
+
+pub const ANTI_FINGERPRINT: &str = "/usr/libexec/amethystora-anti-fingerprint";
+
+pub fn parse_trackers(stdout: &str) -> Option<Trackers> {
+    serde_json::from_str(stdout).ok()
+}
+
+/// A pause of the tracker blocker begun, for ten minutes, or ended: in a terminal, which asks for the password
+pub fn trackers_command(pause: bool) -> [&'static str; 4] {
+    [AME, "security", "anti-fingerprint", if pause { "pause" } else { "resume" }]
+}
+
+pub fn pause_trackers(pause: bool) {
+    process::in_terminal(&trackers_command(pause));
 }
 
 #[derive(Debug, Clone, Default)]
@@ -509,6 +536,7 @@ pub fn parse_hardening(stdout: &str) -> Option<Vec<Hardening>> {
                 arguments: entry.get("arguments").and_then(Value::as_array).map(|list| {
                     list.iter().map(|item| Argument { argument: text(item.get("argument")), state: text(item.get("state")) }).collect()
                 }),
+                trackers: None,
             })
             .collect(),
     )
@@ -536,6 +564,10 @@ pub async fn switches() -> Switches {
                 switches.error = Some(stopped("amethystora-hardening", &enforced));
             }
         }
+    }
+    // Asked for only while it is on, so that a machine without it runs nothing more
+    if let Some(entry) = switches.hardening.iter_mut().find(|entry| entry.name == "anti-fingerprint" && entry.state == "on") {
+        entry.trackers = parse_trackers(&process::run(ANTI_FINGERPRINT, &["status", "--json"]).await.stdout);
     }
     switches
 }
@@ -1819,6 +1851,12 @@ mod tests {
         assert!(hardening[1].fixed);
         assert_eq!(hardening[1].arguments.as_ref().unwrap()[0].argument, "init_on_alloc=1");
         assert!(parse_hardening("{}").is_none());
+        // The tracker blocker beside anti-fingerprint, and one that says nothing or something else
+        let said = r#"{"level":"strict","blocker":"paused","names":33,"allowed":[],"blocked":["x.example"]}"#;
+        assert_eq!(parse_trackers(said), Some(Trackers { blocker: "paused".into(), names: 33 }));
+        assert_eq!(parse_trackers(""), None);
+        assert_eq!(trackers_command(true), [AME, "security", "anti-fingerprint", "pause"]);
+        assert_eq!(trackers_command(false), [AME, "security", "anti-fingerprint", "resume"]);
     }
 
     #[test]

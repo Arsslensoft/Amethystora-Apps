@@ -107,6 +107,8 @@ cargo build --release --locked -p amethystora-sensor
 cargo build --release --locked -p amethystora-outbound
 # The network guard (no GTK): says when a network looks like someone is in the middle
 cargo build --release --locked -p amethystora-net-guard
+# What answers "no such name" for the trackers `ame security anti-fingerprint` blocks (no GTK, and no crate at all)
+cargo build --release --locked -p amethystora-dns-block
 # The agent's tools are two more (no GTK): its MCP server and the helper that runs its root commands
 cargo build --release --locked -p amethystora-agent-tools
 # And one more for Amethystora Clipboard, the GNOME Shell extension, which seals its history with it
@@ -151,7 +153,7 @@ install -Dpm0755 "${CARGO_TARGET_DIR}/release/amethystora-sensor" /out/amethysto
 install -Dpm0755 "${CARGO_TARGET_DIR}/release/amethystora-outbound" /out/amethystora-outbound
 for program in amethystora-agent-tools amethystora-agent-root amethystora-clipboard-seal amethystora-connect amethystora-freeze-guard amethystora-move amethystora-plugin-host amethystora-plugin-root \
     amethystora-vault-service amethystora-vault-cli amethystora-vault-work amethystora-vault-net \
-    git-credential-amethystora docker-credential-amethystora amethystora-net-guard \
+    git-credential-amethystora docker-credential-amethystora amethystora-net-guard amethystora-dns-block \
     amethystora-dev-names amethystora-dev-project; do
     install -Dpm0755 "${CARGO_TARGET_DIR}/release/${program}" "/out/${program}"
 done
@@ -176,13 +178,13 @@ grep -q 'libbpf\.so\.1' <<<"$(ldd "${CARGO_TARGET_DIR}/release/amethystora-senso
 # terms ask for their notices to travel with the program
 cargo tree --locked -p amethystora-apps -p amethystora-sensor -p amethystora-outbound -p amethystora-agent-tools -p amethystora-clipboard-seal -p amethystora-connect -p amethystora-freeze-guard \
     -p amethystora-move -p amethystora-plugin-host -p amethystora-vault-service -p amethystora-vault-pkcs11 -p amethystora-vault-net -p amethystora-glass \
-    -p amethystora-pam-any -p amethystora-net-guard -p amethystora-dev-names -p amethystora-dev-project -e normal --prefix none --format '{p}' |
+    -p amethystora-pam-any -p amethystora-net-guard -p amethystora-dns-block -p amethystora-dev-names -p amethystora-dev-project -e normal --prefix none --format '{p}' |
     sed -n 's/^\([^ ]*\) v\([^ ]*\)\( (\*)\)\{0,1\}$/\1\t\2/p' | sort -u >/tmp/built.tsv
 cargo metadata --locked --format-version 1 >/tmp/metadata.json
 jq -r '.packages[] | select(.source != null)
     | [.name, .version, (.license // "see its licence file"), (.repository // ""), (.manifest_path | sub("/Cargo.toml$"; ""))]
     | @tsv' /tmp/metadata.json | sort -u >/tmp/packages.tsv
-printf '# The Rust crates built into the Amethystora apps, amethystora-sensor, the agent tools, the clipboard seal, the phone link, the freeze guard, the move, the plugin host, the Vault, the glass, the polkit PAM module and the network guard: name, version, licence, source\n' \
+printf '# The Rust crates built into the Amethystora apps, amethystora-sensor, the agent tools, the clipboard seal, the phone link, the freeze guard, the move, the plugin host, the Vault, the glass, the polkit PAM module, the network guard and the tracker responder: name, version, licence, source\n' \
     >/out/licenses/CRATES
 missing=()
 while IFS=$'\t' read -r name version licence repository folder; do
