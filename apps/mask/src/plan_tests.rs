@@ -93,14 +93,8 @@ fn reads_the_options() {
 fn never_shares_what_is_the_computers() {
     let folder = std::env::temp_dir();
     let folder = fs::canonicalize(&folder).unwrap();
-    // Beside the source, but for a build that has it in /tmp, which is never shared: then where such a build, as root, may write
-    let base = [env!("CARGO_MANIFEST_DIR"), "/srv", "/opt", "/mnt"]
-        .iter()
-        .map(Path::new)
-        .filter(|place| !place.starts_with(&folder))
-        .map(|place| place.join(format!("mask-share-{}", std::process::id())))
-        .find(|place| fs::create_dir_all(place).is_ok())
-        .unwrap();
+    let base = folder.join(format!("mask-share-{}", std::process::id()));
+    fs::create_dir_all(&base).unwrap();
     for never in [
         "/",
         "/etc",
@@ -126,9 +120,23 @@ fn never_shares_what_is_the_computers() {
         "a path that is not there"
     );
     assert!(share(&folder).is_err(), "all of /tmp");
-    let good = base.join("project");
-    fs::create_dir_all(&good).unwrap();
-    assert_eq!(share(&good).unwrap(), fs::canonicalize(&good).unwrap());
+    // Asked of the paths alone: where a test may write is another place in each build, and in some of them only /tmp
+    for (path, never) in [
+        ("/var/home/person/project", false),
+        ("/home/person", false),
+        ("/srv/project", false),
+        ("/run/media/person/drive", false),
+        ("/run/media/person", true),
+        ("/run/user/1000", true),
+        ("/tmp/project", true),
+        ("/etcetera", false),
+    ] {
+        assert_eq!(the_computers(Path::new(path)), never, "{path}");
+    }
+    // A folder that is there: this one, shared under its own name wherever the source is not in /tmp
+    let here = std::env::current_dir().unwrap();
+    let real = fs::canonicalize(&here).unwrap();
+    assert_eq!(share(&here).ok(), (!the_computers(&real)).then_some(real));
     fs::remove_dir_all(&base).unwrap();
     assert_eq!(
         inside(

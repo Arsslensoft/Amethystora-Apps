@@ -178,22 +178,27 @@ pub fn options(args: impl IntoIterator<Item = OsString>) -> Result<Options, Stri
 fn share(path: &Path) -> Result<PathBuf, String> {
     let real = fs::canonicalize(path)
         .map_err(|error| format!("{} cannot be shared: {error}", path.display()))?;
-    let refused = NEVER.iter().map(Path::new).any(|never| {
-        // On an image-based system some of these are links themselves
-        let never_real = fs::canonicalize(never).unwrap_or_else(|_| never.into());
-        [never, &never_real].iter().any(|never| {
-            never.starts_with(&real) || (*never != Path::new("/") && real.starts_with(never))
-        })
-    });
-    // A drive the desktop mounted is under /run/media, and the only thing of /run that is a person's files
-    let drive = real.starts_with("/run/media") && real.components().count() > 4;
-    if refused && !drive {
+    if the_computers(&real) {
         return Err(format!(
             "{} is this computer's own, and is never shared",
             real.display()
         ));
     }
     Ok(real)
+}
+
+/// Whether a path, with no link left in it, is the computer's own, or holds something that is
+fn the_computers(real: &Path) -> bool {
+    let refused = NEVER.iter().map(Path::new).any(|never| {
+        // On an image-based system some of these are links themselves
+        let never_real = fs::canonicalize(never).unwrap_or_else(|_| never.into());
+        [never, &never_real].iter().any(|never| {
+            never.starts_with(real) || (*never != Path::new("/") && real.starts_with(never))
+        })
+    });
+    // A drive the desktop mounted is under /run/media, and the only thing of /run that is a person's files
+    let drive = real.starts_with("/run/media") && real.components().count() > 4;
+    refused && !drive
 }
 
 /// Where a shared path is inside: what is in the home is in the masked home, and the rest is where it was
