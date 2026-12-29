@@ -93,9 +93,14 @@ fn reads_the_options() {
 fn never_shares_what_is_the_computers() {
     let folder = std::env::temp_dir();
     let folder = fs::canonicalize(&folder).unwrap();
-    let base =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("mask-share-{}", std::process::id()));
-    fs::create_dir_all(&base).unwrap();
+    // Beside the source, but for a build that has it in /tmp, which is never shared: then where such a build, as root, may write
+    let base = [env!("CARGO_MANIFEST_DIR"), "/srv", "/opt", "/mnt"]
+        .iter()
+        .map(Path::new)
+        .filter(|place| !place.starts_with(&folder))
+        .map(|place| place.join(format!("mask-share-{}", std::process::id())))
+        .find(|place| fs::create_dir_all(place).is_ok())
+        .unwrap();
     for never in [
         "/",
         "/etc",
