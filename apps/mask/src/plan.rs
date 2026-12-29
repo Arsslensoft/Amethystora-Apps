@@ -309,9 +309,15 @@ impl Plan {
         );
     }
 
-    /// A copy, read-only. Its mount names a deleted file of a tmpfs, and nothing of where it came from
+    /// A copy. In a folder of the mask's own it is a plain file, which an app's own sandbox can bind again (the image loaders and
+    /// the browsers have one). Over a file of /proc it has to be a mount, which names a deleted file and nothing of where it is from
     pub fn file(&mut self, to: impl AsRef<Path>, bytes: impl Into<Vec<u8>>, mode: &str) {
-        self.add(["--perms", mode, "--ro-bind-data"]);
+        let how = if to.as_ref().starts_with("/proc") {
+            "--ro-bind-data"
+        } else {
+            "--file"
+        };
+        self.add(["--perms", mode, how]);
         self.args.push(Arg::File(self.files.len()));
         self.add([to.as_ref()]);
         self.files.push(bytes.into());
@@ -495,6 +501,10 @@ pub fn sandbox(
         set("ELECTRON_OZONE_PLATFORM_HINT", "auto");
         // dconf is not one of the names the app reaches: its settings are a file of the masked home
         set("GSETTINGS_BACKEND", "keyfile");
+        // GTK 3 and 4 ask the portals for a file. Not by a /.flatpak-info here: libraries that see one have Flatpak's portal start
+        // their helpers, outside the mask if it were let through, and abort when it is not (glycin, in Firefox)
+        set("GTK_USE_PORTAL", "1");
+        set("GDK_DEBUG", "portals");
         set(
             "DBUS_SESSION_BUS_ADDRESS",
             &format!("unix:path={RUNTIME}/bus"),
@@ -504,12 +514,6 @@ pub fn sandbox(
         set("PULSE_SERVER", &format!("unix:{RUNTIME}/pulse/native"));
     }
     if options.gui {
-        // How the toolkits know to ask the portals for a file, and the portals to give one the app can open
-        plan.file(
-            "/.flatpak-info",
-            flatpak_info(options, std::process::id()),
-            "0444",
-        );
         if let Some(socket) = &host.wayland {
             plan.add([
                 OsStr::new("--ro-bind"),

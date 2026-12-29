@@ -183,7 +183,7 @@ fn the_root_is_empty_and_nothing_names_a_disk() {
     assert!(has(
         &all,
         &[
-            "--ro-bind-data",
+            "--file",
             "0123456789ab4def0123456789abcdef\n",
             "/etc/machine-id"
         ]
@@ -196,14 +196,11 @@ fn the_root_is_empty_and_nothing_names_a_disk() {
             "/proc/sys/kernel/random/boot_id"
         ]
     ));
-    assert!(has(
-        &all,
-        &["--ro-bind-data", "hosts: dns", "/etc/nsswitch.conf"]
-    ));
+    assert!(has(&all, &["--file", "hosts: dns", "/etc/nsswitch.conf"]));
     assert!(has(
         &all,
         &[
-            "--ro-bind-data",
+            "--file",
             "nameserver 169.254.1.1\n",
             "/run/systemd/resolve/stub-resolv.conf"
         ]
@@ -281,6 +278,7 @@ fn a_graphical_app_gets_its_sockets_and_no_more() {
     assert!(!all.iter().any(|arg| arg.contains("X11-unix")
         || arg.contains("pipewire")
         || arg.contains("/dev/dri/card")));
+    assert!(!all.iter().any(|arg| arg == "/.flatpak-info"));
     let quiet = said(&parsed("-- app").unwrap());
     assert!(!quiet.iter().any(|arg| arg.contains("wayland")
         || arg.contains("pulse")
