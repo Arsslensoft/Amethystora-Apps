@@ -114,8 +114,9 @@ const PATHS: &[&str] = &[
     "amethystora-snapshot-exclude", "/etc/amethystora/snapshot-excludes", "amethystora-backup-exclude", "amethystora/backup-excludes",
     "amethystora-snapshot-settings", "amethystora-home-snapshot.timer.d", "amethystora/snapshot-location", "60-amethystora-snapshot-drive",
     ".snapshots-sending",
-    // The trackers let through, and the browsers' level against fingerprinting: ame security anti-fingerprint writes both
-    "/etc/amethystora/anti-fingerprint-", "/etc/amethystora/browser-fingerprint",
+    // The trackers let through, and the browsers' level against fingerprinting: ame security anti-fingerprint writes both. The link
+    // that sends the blocked names to their answer, and its list: without either every tracker resolves
+    "/etc/amethystora/anti-fingerprint-", "/etc/amethystora/browser-fingerprint", "amethyst-af0", "/run/amethystora-dns-block",
 ];
 
 /// The helpers of `ame security` and the words of the recipe each one runs, so that both are judged alike
@@ -1248,6 +1249,9 @@ mod tests {
             "systemctl disable --now amethystora-dns-block",
             "tee -a /etc/amethystora/anti-fingerprint-allow.txt",
             "rm /etc/amethystora/browser-fingerprint",
+            "sudo ip link delete amethyst-af0",
+            "sudo resolvectl revert amethyst-af0",
+            "sudo touch /run/amethystora-dns-block/paused",
             "ame security ransomware sizes on",
             "sudo /usr/libexec/amethystora-snapshot-settings frequency daily",
             "ame security ransomware location /var/mnt/drive",
