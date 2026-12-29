@@ -114,6 +114,8 @@ const PATHS: &[&str] = &[
     "amethystora-snapshot-exclude", "/etc/amethystora/snapshot-excludes", "amethystora-backup-exclude", "amethystora/backup-excludes",
     "amethystora-snapshot-settings", "amethystora-home-snapshot.timer.d", "amethystora/snapshot-location", "60-amethystora-snapshot-drive",
     ".snapshots-sending",
+    // The trackers let through, and the browsers' level against fingerprinting: ame security anti-fingerprint writes both
+    "/etc/amethystora/anti-fingerprint-", "/etc/amethystora/browser-fingerprint",
 ];
 
 /// The helpers of `ame security` and the words of the recipe each one runs, so that both are judged alike
@@ -149,6 +151,10 @@ fn helper_loosens(program: &str, args: &[String]) -> Option<bool> {
         "amethystora-mac" => first == Some("off"),
         "amethystora-private-folder" => !matches!(first, None | Some("status")),
         "amethystora-quarantine" => !matches!(first, None | Some("list")),
+        // The level, the names blocked and whether a pause lasts may be read; the level is ame security anti-fingerprint's to set, and
+        // letting a tracker through, or all of them for a while, is the person's
+        "amethystora-anti-fingerprint" => !matches!(first, None | Some("status" | "list" | "paused")),
+        "amethystora-dns-block-link" => !matches!(first, None | Some("effective-domains")),
         "amethystora-ssh-codes" => !matches!(first, None | Some("status")),
         _ => return None,
     })
@@ -1141,6 +1147,8 @@ fn security_refusal(args: &[&str]) -> Option<String> {
         [command] => SECURITY_READS.contains(command) || *command == "scan" || *command == "app-integrity",
         ["scan", "now"] | ["app-integrity", "status" | "check"] => true,
         ["kernel", "standard" | "strict"] | ["lockdown", "on" | "strict"] => true,
+        // Its two levels, and what it says of itself; allowing a tracker's name, a pause and off are the person's
+        ["anti-fingerprint", "standard" | "strict" | "resume" | "status" | "list"] => true,
         [switch, "on"] => SECURITY_ON.contains(switch),
         // A network's time servers ignored, and short names not asked of the network, both tighten
         ["network-time", "ignore"] | ["short-names", "off"] => true,
@@ -1226,6 +1234,20 @@ mod tests {
             "ame security ransomware exclude remove /var/home/a/Games",
             "sudo /usr/libexec/amethystora-snapshot-exclude add /var/home/a/Games",
             "ame security ransomware frequency daily",
+            "ame security anti-fingerprint",
+            "ame security anti-fingerprint off",
+            "ame security anti-fingerprint pause",
+            "ame security anti-fingerprint allow ingest.sentry.io",
+            "ame security anti-fingerprint reset ingest.sentry.io",
+            "ame security anti-fingerprint strict off",
+            "/usr/libexec/amethystora-anti-fingerprint pause",
+            "/usr/libexec/amethystora-anti-fingerprint apply off",
+            "sudo /usr/libexec/amethystora-anti-fingerprint allow ingest.sentry.io",
+            "sudo /usr/libexec/amethystora-dns-block-link down",
+            "sudo systemctl stop amethystora-dns-block.service",
+            "systemctl disable --now amethystora-dns-block",
+            "tee -a /etc/amethystora/anti-fingerprint-allow.txt",
+            "rm /etc/amethystora/browser-fingerprint",
             "ame security ransomware sizes on",
             "sudo /usr/libexec/amethystora-snapshot-settings frequency daily",
             "ame security ransomware location /var/mnt/drive",
@@ -2024,6 +2046,13 @@ mod tests {
             "ame backup exclude list",
             "ame security scan now",
             "ame security kernel strict",
+            "ame security anti-fingerprint standard",
+            "ame security anti-fingerprint strict",
+            "ame security anti-fingerprint resume",
+            "ame security anti-fingerprint status",
+            "/usr/libexec/amethystora-anti-fingerprint status --json",
+            "/usr/libexec/amethystora-anti-fingerprint list",
+            "/usr/libexec/amethystora-dns-block-link effective-domains",
             "ame security lockdown on",
             "ame security profile balanced",
             "ame security kernel-args init_on_free=1 on",

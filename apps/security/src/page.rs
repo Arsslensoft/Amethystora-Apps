@@ -548,7 +548,7 @@ fn short_check_summary(check: &Check) -> (String, Option<String>) {
 pub(crate) fn optional_category(id: &str) -> Option<&'static str> {
     match id {
         // Already represented as switches or dedicated Settings categories
-        "on-detection" | "realtime" | "network-protection" | "site-checking" | "pull-key" | "guest-login" | "backup-store" | "ransomware-protection" => None,
+        "on-detection" | "realtime" | "network-protection" | "site-checking" | "pull-key" | "guest-login" | "backup-store" | "ransomware-protection" | "anti-fingerprint" => None,
         "security-key" | "fingerprint" | "ssh-codes" | "private-folder" => Some("logins"),
         "usb-protection" | "key-remapping" => Some("devices"),
         "encrypted-dns" | "network-address" | "ask-before-connect" => Some("network"),
@@ -3479,6 +3479,26 @@ impl Security {
         row
     }
 
+    /// The tracker blocker under anti-fingerprint: what it does now, and a pause of it, for a developer whose own test events
+    /// go to one of the names, or its end
+    fn trackers_line(&self, trackers: &backend::Trackers) -> adw::WrapBox {
+        let line = ui::wrap(8, 8, &["small-text", "container-line"]);
+        let (said, pause) = match trackers.blocker.as_str() {
+            "on" => (t!("Trackers blocked: {count}", count = trackers.names), Some(true)),
+            "paused" => (t!("Trackers are not blocked: paused for ten minutes at most."), Some(false)),
+            "missing" => (t!("Trackers are not blocked: this image does not have the blocker yet."), None),
+            _ => (t!("Trackers are not blocked: the blocker does not run."), None),
+        };
+        line.append(&wrapping(&said, &["small-text"]));
+        if let Some(pause) = pause {
+            let words = if pause { t!("Pause for ten minutes…") } else { t!("Block again…") };
+            let link = self.link_button(&words, None, false, true, move |_| backend::pause_trackers(pause));
+            link.set_valign(gtk::Align::Center);
+            line.append(&link);
+        }
+        line
+    }
+
     /// A prevention switch: on or off, or one of its levels (kernel: off, standard, strict)
     fn enforced_row(&self, entry: &Hardening) -> gtk::Box {
         let on = entry.state == "on";
@@ -3489,6 +3509,9 @@ impl Security {
         words.append(&wrapping(&entry.title, &["strong"]));
         if !short.is_empty() {
             words.append(&wrapping(&short, &["small-text"]));
+        }
+        if let Some(trackers) = &entry.trackers {
+            words.append(&self.trackers_line(trackers));
         }
         let mut detail_items: Vec<gtk::Widget> = Vec::new();
         if let Some(extra) = extra_text {
@@ -4566,6 +4589,7 @@ mod tests {
         assert_eq!(optional_category("ransomware-protection"), None);
         assert_eq!(optional_category("network-protection"), None);
         assert_eq!(optional_category("pull-key"), None);
+        assert_eq!(optional_category("anti-fingerprint"), None);
     }
 
     #[test]

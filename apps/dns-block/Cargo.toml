@@ -1,0 +1,12 @@
+# amethystora-dns-block: answers "no such name" for the trackers `ame security anti-fingerprint` blocks. systemd-resolved sends
+# it the names under the blocked suffixes, and no others, through a link of its own (amethystora-dns-block-link in Amethystora).
+# It reads what any program on the machine can ask, so it is the standard library alone: no crate, no unsafe code, no socket
+# that goes out. 13-apps.sh installs it as /usr/libexec/amethystora-dns-block.
+[package]
+name = "amethystora-dns-block"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
