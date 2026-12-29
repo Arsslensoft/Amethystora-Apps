@@ -44,11 +44,20 @@ struct List {
 impl List {
     fn open(path: PathBuf) -> io::Result<Self> {
         let (stamp, blocked) = Self::load(&path)?;
-        Ok(Self { path, read: Mutex::new((Some(stamp), Arc::new(blocked))) })
+        Ok(Self {
+            path,
+            read: Mutex::new((Some(stamp), Arc::new(blocked))),
+        })
     }
 
     fn stamp(file: &std::fs::Metadata) -> Stamp {
-        (file.dev(), file.ino(), file.size(), file.ctime(), file.ctime_nsec())
+        (
+            file.dev(),
+            file.ino(),
+            file.size(),
+            file.ctime(),
+            file.ctime_nsec(),
+        )
     }
 
     fn load(path: &PathBuf) -> io::Result<(Stamp, Blocklist)> {
@@ -65,7 +74,9 @@ impl List {
     /// The list as it is now. One that is gone, or cannot be read, leaves the last one in use, and is looked for again
     fn current(&self) -> Arc<Blocklist> {
         let mut read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = std::fs::metadata(&self.path).ok().map(|file| Self::stamp(&file));
+        let now = std::fs::metadata(&self.path)
+            .ok()
+            .map(|file| Self::stamp(&file));
         if now.is_some()
             && now != read.0
             && let Ok((stamp, blocked)) = Self::load(&self.path)
@@ -105,7 +116,10 @@ fn serve_udp(socket: &UdpSocket, list: &List) -> io::Error {
 fn fill(stream: &mut TcpStream, buffer: &mut [u8], deadline: Instant) -> io::Result<()> {
     let mut have = 0;
     while have < buffer.len() {
-        let left = deadline.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()).ok_or(io::ErrorKind::TimedOut)?;
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or(io::ErrorKind::TimedOut)?;
         stream.set_read_timeout(Some(left))?;
         match stream.read(&mut buffer[have..]) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
@@ -129,7 +143,9 @@ fn serve_client(mut stream: TcpStream, list: &List, patience: Duration) -> io::R
             return Ok(());
         }
         fill(&mut stream, &mut message, deadline)?;
-        let Some(answer) = dns::answer(&message, &list.current()) else { return Ok(()) };
+        let Some(answer) = dns::answer(&message, &list.current()) else {
+            return Ok(());
+        };
         // In one write, so that no reader sees a length with nothing after it
         let mut framed = (answer.len() as u16).to_be_bytes().to_vec();
         framed.extend_from_slice(&answer);
@@ -160,21 +176,27 @@ fn serve_tcp(listener: &TcpListener, list: &Arc<List>, patience: Duration) {
         }
         let list = Arc::clone(list);
         // One that cannot be started drops the client, and its place with it
-        let _ = thread::Builder::new().stack_size(128 * 1024).spawn(move || {
-            let _place = place;
-            let _ = serve_client(stream, &list, patience);
-        });
+        let _ = thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                let _place = place;
+                let _ = serve_client(stream, &list, patience);
+            });
     }
 }
 
 /// Tells systemd the sockets are there (sd_notify's READY=1), which is what ExecStartPost= waits for. Nobody to tell is not a fault
 fn ready(socket: Option<&str>) -> io::Result<()> {
-    let Some(path) = socket.filter(|path| !path.is_empty()) else { return Ok(()) };
+    let Some(path) = socket.filter(|path| !path.is_empty()) else {
+        return Ok(());
+    };
     let to = match path.strip_prefix('@') {
         Some(name) => UnixAddr::from_abstract_name(name)?,
         None => UnixAddr::from_pathname(path)?,
     };
-    UnixDatagram::unbound()?.send_to_addr(b"READY=1", &to).map(|_| ())
+    UnixDatagram::unbound()?
+        .send_to_addr(b"READY=1", &to)
+        .map(|_| ())
 }
 
 fn arguments(mut words: impl Iterator<Item = String>) -> Option<(SocketAddr, PathBuf)> {
@@ -195,7 +217,9 @@ fn run(listen: SocketAddr, domains: PathBuf) -> io::Result<()> {
     let tcp = TcpListener::bind(listen)?;
     println!("{} names blocked", list.current().len());
     let shared = Arc::clone(&list);
-    thread::Builder::new().stack_size(128 * 1024).spawn(move || serve_tcp(&tcp, &shared, PATIENCE))?;
+    thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || serve_tcp(&tcp, &shared, PATIENCE))?;
     ready(std::env::var("NOTIFY_SOCKET").ok().as_deref())?;
     Err(serve_udp(&udp, &list))
 }
@@ -227,7 +251,10 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("amethystora-dns-block-{}-{name}", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "amethystora-dns-block-{}-{name}",
+                std::process::id()
+            ));
             std::fs::create_dir_all(&path).unwrap();
             Self(path)
         }
@@ -261,7 +288,9 @@ mod tests {
 
     fn over_udp(at: SocketAddr, name: &str) -> u8 {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-        socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         socket.send_to(&ask(name, 1), at).unwrap();
         let mut buffer = [0; 512];
         let length = socket.recv(&mut buffer).unwrap();
@@ -270,7 +299,9 @@ mod tests {
 
     fn client(at: SocketAddr) -> TcpStream {
         let stream = TcpStream::connect(at).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         stream
     }
 
@@ -292,7 +323,10 @@ mod tests {
         assert_eq!(over_udp(udp, "sentry.io"), REFUSED);
         // Two questions down one connection
         let mut stream = client(tcp);
-        assert_eq!(over_tcp(&mut stream, "o1.ingest.sentry.io").unwrap(), NXDOMAIN);
+        assert_eq!(
+            over_tcp(&mut stream, "o1.ingest.sentry.io").unwrap(),
+            NXDOMAIN
+        );
         assert_eq!(over_tcp(&mut stream, "sentry.io").unwrap(), REFUSED);
         // What is no question is passed over, and the next one answered
         let noise = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -305,30 +339,50 @@ mod tests {
     #[test]
     fn a_client_that_stalls_holds_nobody_up() {
         let folder = Folder::new("stall");
-        let (_, tcp) = start(folder.write("ingest.sentry.io\n"), Duration::from_millis(400));
+        let (_, tcp) = start(
+            folder.write("ingest.sentry.io\n"),
+            Duration::from_millis(400),
+        );
         // One says nothing, one half a length, one a byte at a time that never makes a question in time
         let silent = client(tcp);
         let mut half = client(tcp);
         half.write_all(&[0]).unwrap();
-        assert_eq!(over_tcp(&mut client(tcp), "x.ingest.sentry.io").unwrap(), NXDOMAIN);
+        assert_eq!(
+            over_tcp(&mut client(tcp), "x.ingest.sentry.io").unwrap(),
+            NXDOMAIN
+        );
         let mut slow = client(tcp);
         let started = Instant::now();
         slow.write_all(&[1, 0]).unwrap();
         while slow.write_all(&[0]).is_ok() && started.elapsed() < Duration::from_secs(4) {
             thread::sleep(Duration::from_millis(50));
         }
-        assert!(started.elapsed() < Duration::from_secs(4), "a byte at a time kept its place");
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "a byte at a time kept its place"
+        );
         for mut stream in [silent, half] {
-            assert_eq!(stream.read(&mut [0; 8]).unwrap_or(0), 0, "one that stalled is let go");
+            assert_eq!(
+                stream.read(&mut [0; 8]).unwrap_or(0),
+                0,
+                "one that stalled is let go"
+            );
         }
     }
 
     #[test]
     fn a_crowd_is_bounded_and_its_places_come_back() {
         let folder = Folder::new("crowd");
-        let (udp, tcp) = start(folder.write("ingest.sentry.io\n"), Duration::from_millis(500));
+        let (udp, tcp) = start(
+            folder.write("ingest.sentry.io\n"),
+            Duration::from_millis(500),
+        );
         let crowd: Vec<TcpStream> = (0..CLIENTS + 8).map(|_| client(tcp)).collect();
-        assert_eq!(over_udp(udp, "ingest.sentry.io"), NXDOMAIN, "UDP is not held up");
+        assert_eq!(
+            over_udp(udp, "ingest.sentry.io"),
+            NXDOMAIN,
+            "UDP is not held up"
+        );
         drop(crowd);
         let deadline = Instant::now() + Duration::from_secs(10);
         while over_tcp(&mut client(tcp), "ingest.sentry.io").ok() != Some(NXDOMAIN) {
@@ -344,10 +398,22 @@ mod tests {
         let (udp, tcp) = start(list.clone(), PATIENCE);
         let mut stream = client(tcp);
         for round in 0..20 {
-            let (on, off) = if round % 2 == 0 { ("two.example", "one.example") } else { ("one.example", "two.example") };
+            let (on, off) = if round % 2 == 0 {
+                ("two.example", "one.example")
+            } else {
+                ("one.example", "two.example")
+            };
             folder.write(&format!("{on}\n"));
-            assert_eq!((over_udp(udp, on), over_udp(udp, off)), (NXDOMAIN, REFUSED), "UDP, round {round}");
-            assert_eq!(over_tcp(&mut stream, on).unwrap(), NXDOMAIN, "TCP, round {round}");
+            assert_eq!(
+                (over_udp(udp, on), over_udp(udp, off)),
+                (NXDOMAIN, REFUSED),
+                "UDP, round {round}"
+            );
+            assert_eq!(
+                over_tcp(&mut stream, on).unwrap(),
+                NXDOMAIN,
+                "TCP, round {round}"
+            );
         }
         // Gone, unreadable (a folder) or not text: the last one stays in use, and a good one is taken again
         folder.write("one.example\n");
@@ -360,7 +426,10 @@ mod tests {
         std::fs::write(&list, [0xff, 0xfe]).unwrap();
         assert_eq!(over_udp(udp, "one.example"), NXDOMAIN);
         folder.write("three.example\n");
-        assert_eq!((over_udp(udp, "three.example"), over_udp(udp, "one.example")), (NXDOMAIN, REFUSED));
+        assert_eq!(
+            (over_udp(udp, "three.example"), over_udp(udp, "one.example")),
+            (NXDOMAIN, REFUSED)
+        );
     }
 
     #[test]
@@ -368,14 +437,17 @@ mod tests {
         let folder = Folder::new("ready");
         let path = folder.0.join("notify");
         let systemd = UnixDatagram::bind(&path).unwrap();
-        systemd.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        systemd
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         ready(path.to_str()).unwrap();
         let mut said = [0; 32];
         let length = systemd.recv(&mut said).unwrap();
         assert_eq!(&said[..length], b"READY=1");
         // Its name in the abstract namespace, as a container's may be, and nobody to tell
         let name = format!("amethystora-dns-block-{}", std::process::id());
-        let systemd = UnixDatagram::bind_addr(&UnixAddr::from_abstract_name(&name).unwrap()).unwrap();
+        let systemd =
+            UnixDatagram::bind_addr(&UnixAddr::from_abstract_name(&name).unwrap()).unwrap();
         ready(Some(&format!("@{name}"))).unwrap();
         assert_eq!(systemd.recv(&mut said).unwrap(), 7);
         ready(None).unwrap();
@@ -387,10 +459,23 @@ mod tests {
     fn reads_its_arguments_strictly() {
         let read = |words: &str| arguments(words.split_whitespace().map(String::from));
         let (listen, domains) = read("--listen 169.254.254.55:53 --domains /run/x").unwrap();
-        assert_eq!((listen.to_string().as_str(), domains.to_str()), ("169.254.254.55:53", Some("/run/x")));
-        for wrong in ["", "--listen 169.254.254.55:53", "--domains /run/x", "--listen x --domains y", "--listen", "--listen 127.0.0.1:53 --domains x --more"] {
+        assert_eq!(
+            (listen.to_string().as_str(), domains.to_str()),
+            ("169.254.254.55:53", Some("/run/x"))
+        );
+        for wrong in [
+            "",
+            "--listen 169.254.254.55:53",
+            "--domains /run/x",
+            "--listen x --domains y",
+            "--listen",
+            "--listen 127.0.0.1:53 --domains x --more",
+        ] {
             assert!(read(wrong).is_none(), "{wrong}");
         }
-        assert!(List::open(PathBuf::from("/nonexistent/domains")).is_err(), "no list at the start is a failure");
+        assert!(
+            List::open(PathBuf::from("/nonexistent/domains")).is_err(),
+            "no list at the start is a failure"
+        );
     }
 }

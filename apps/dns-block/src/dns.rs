@@ -30,7 +30,11 @@ pub struct Blocklist(HashSet<Vec<u8>>);
 impl Blocklist {
     /// One name a line. A line that is empty, a comment or no name is passed over: one bad line must not unblock the rest
     pub fn parse(text: &str) -> Self {
-        Self(text.lines().filter_map(|line| suffix(line.trim())).collect())
+        Self(
+            text.lines()
+                .filter_map(|line| suffix(line.trim()))
+                .collect(),
+        )
     }
 
     pub fn len(&self) -> usize {
@@ -58,7 +62,9 @@ fn suffix(line: &str) -> Option<Vec<u8>> {
     // Two labels at least: a whole top-level domain is never what somebody meant
     let good = name.len() < NAME - 1
         && name.contains('.')
-        && name.split('.').all(|label| (1..=LABEL).contains(&label.len()) && label.bytes().all(plain));
+        && name
+            .split('.')
+            .all(|label| (1..=LABEL).contains(&label.len()) && label.bytes().all(plain));
     good.then(|| name.to_ascii_lowercase().into_bytes())
 }
 
@@ -103,7 +109,10 @@ fn skip_name(message: &[u8], mut at: usize) -> Option<usize> {
 
 /// Whether the records after the question hold an OPT; None when they do not add up to what the header counts
 fn edns(message: &[u8], mut at: usize) -> Option<bool> {
-    let records: usize = [6, 8, 10].iter().map(|field| usize::from(word(message, *field))).sum();
+    let records: usize = [6, 8, 10]
+        .iter()
+        .map(|field| usize::from(word(message, *field)))
+        .sum();
     let mut found = false;
     // Each record takes eleven bytes at least, so a count that lies ends with the message
     for _ in 0..records {
@@ -140,7 +149,11 @@ pub fn answer(message: &[u8], blocked: &Blocklist) -> Option<Vec<u8>> {
     let Some(opt) = edns(message, end) else {
         return Some(reply(message, Code::FormErr, Some(end), false));
     };
-    let code = if blocked.blocks(&name) { Code::NxDomain } else { Code::Refused };
+    let code = if blocked.blocks(&name) {
+        Code::NxDomain
+    } else {
+        Code::Refused
+    };
     Some(reply(message, code, Some(end), opt))
 }
 
@@ -151,7 +164,16 @@ fn reply(message: &[u8], code: Code, question_end: Option<usize>, opt: bool) -> 
     out.extend_from_slice(&message[..2]);
     out.push(QR | (message[2] & (OPCODE | RD)));
     out.push(RA | code as u8);
-    out.extend_from_slice(&[0, u8::from(question_end.is_some()), 0, 0, 0, 0, 0, u8::from(opt)]);
+    out.extend_from_slice(&[
+        0,
+        u8::from(question_end.is_some()),
+        0,
+        0,
+        0,
+        0,
+        0,
+        u8::from(opt),
+    ]);
     if let Some(end) = question_end {
         out.extend_from_slice(&message[HEADER..end]);
     }
@@ -197,7 +219,11 @@ pub mod tests {
 
     #[test]
     fn a_blocked_name_does_not_exist() {
-        for name in ["sentry.io", "o1.ingest.sentry.io", "browser-intake-datadoghq.com"] {
+        for name in [
+            "sentry.io",
+            "o1.ingest.sentry.io",
+            "browser-intake-datadoghq.com",
+        ] {
             for kind in [A, AAAA, 65] {
                 let message = ask(name, kind);
                 let reply = answer(&message, &list()).unwrap();
@@ -205,7 +231,11 @@ pub mod tests {
                 assert_eq!(&reply[..2], &message[..2], "the same ID");
                 assert_eq!(reply[2], QR | RD);
                 assert_eq!(reply[3] & RA, RA);
-                assert_eq!(&reply[4..12], &[0, 1, 0, 0, 0, 0, 0, 0], "one question and no record");
+                assert_eq!(
+                    &reply[4..12],
+                    &[0, 1, 0, 0, 0, 0, 0, 0],
+                    "one question and no record"
+                );
                 assert_eq!(&reply[12..], &message[12..], "the same question");
             }
         }
@@ -227,14 +257,20 @@ pub mod tests {
     #[test]
     fn a_name_that_is_not_blocked_is_refused() {
         assert_eq!(told("example.org"), Code::Refused as u8);
-        assert_eq!(code(&answer(&ask("sentry.io", A), &Blocklist::default()).unwrap()), Code::Refused as u8);
+        assert_eq!(
+            code(&answer(&ask("sentry.io", A), &Blocklist::default()).unwrap()),
+            Code::Refused as u8
+        );
     }
 
     #[test]
     fn a_dot_inside_a_label_is_not_two_labels() {
         let mut message = vec![0, 1, RD, 0, 0, 1, 0, 0, 0, 0, 0, 0, 9];
         message.extend_from_slice(b"sentry.io\0\0\x01\0\x01");
-        assert_eq!(code(&answer(&message, &list()).unwrap()), Code::FormErr as u8);
+        assert_eq!(
+            code(&answer(&message, &list()).unwrap()),
+            Code::FormErr as u8
+        );
     }
 
     #[test]
@@ -242,7 +278,13 @@ pub mod tests {
         assert_eq!(answer(&[], &list()), None);
         assert_eq!(answer(&[0; 11], &list()), None);
         // A label past the end, and a name that never ends
-        let formerr = |message: &[u8]| assert_eq!(code(&answer(message, &list()).unwrap()), Code::FormErr as u8, "{message:?}");
+        let formerr = |message: &[u8]| {
+            assert_eq!(
+                code(&answer(message, &list()).unwrap()),
+                Code::FormErr as u8,
+                "{message:?}"
+            )
+        };
         let head = [0, 1, RD, 0, 0, 1, 0, 0, 0, 0, 0, 0];
         formerr(&[&head[..], &[63, b'a']].concat());
         formerr(&[&head[..], &[1, b'a']].concat());
@@ -289,7 +331,10 @@ pub mod tests {
                 let mut changed = whole.clone();
                 changed[at] = value;
                 if let Some(reply) = answer(&changed, &list()) {
-                    assert!(reply.len() <= changed.len() + 11, "an answer is never much longer than its question");
+                    assert!(
+                        reply.len() <= changed.len() + 11,
+                        "an answer is never much longer than its question"
+                    );
                 }
             }
         }
@@ -321,7 +366,8 @@ pub mod tests {
 
     #[test]
     fn a_bad_line_does_not_unblock_the_rest() {
-        let list = Blocklist::parse("com\n*.x.org\n-- \na..b\nTracker.Example.\n  spaced.example  \n");
+        let list =
+            Blocklist::parse("com\n*.x.org\n-- \na..b\nTracker.Example.\n  spaced.example  \n");
         assert_eq!(list, Blocklist::parse("tracker.example\nspaced.example"));
         assert_eq!(list.len(), 2);
     }
