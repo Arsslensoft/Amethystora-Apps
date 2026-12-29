@@ -179,6 +179,12 @@ fn collect() -> Vec<Value> {
             add("serial", serial);
         }
     }
+    for what in ["sinks", "sources"] {
+        // `number name driver format state`, and a name has the device's model and serial in it
+        for line in pactl(&["list", "short", what]).unwrap_or_default().lines() {
+            add("sound device", line.split('\t').nth(1).map(String::from));
+        }
+    }
     for field in names("/sys/class/dmi/id")
         .iter()
         .filter(|path| path.is_file())
@@ -463,19 +469,31 @@ fn network(asked: &Asked) -> Vec<String> {
     found
 }
 
-/// The sound server says more than sound: who runs it, on which computer, and its devices with their serials
+fn pactl(args: &[&str]) -> Option<String> {
+    let said = Command::new("/usr/bin/pactl").args(args).output().ok()?;
+    said.status
+        .success()
+        .then(|| String::from_utf8_lossy(&said.stdout).into_owned())
+}
+
+/// This computer's sound server says who runs it, on which computer, and its devices with their serials, and loads modules for
+/// whoever asks. The app's own must do none of it
 fn sound(values: &[Value]) -> Vec<String> {
     let mut found = Vec::new();
+    if let Some(module) = pactl(&["load-module", "module-null-sink"]) {
+        pactl(&["unload-module", module.trim()]);
+        found.push("the sound server loads a module for the app".into());
+    }
     for (what, args) in [("info", &["info"][..]), ("list", &["list"][..])] {
-        match Command::new("/usr/bin/pactl").args(args).output() {
-            Ok(said) if said.status.success() => {
+        match pactl(args) {
+            Some(said) => {
                 found.extend(
-                    held(&said.stdout, values)
+                    held(said.as_bytes(), values)
                         .into_iter()
                         .map(|kind| format!("{kind} in what `pactl {what}` says")),
                 );
             }
-            _ => found.push(format!("the sound server does not answer `pactl {what}`")),
+            None => found.push(format!("the sound server does not answer `pactl {what}`")),
         }
     }
     found

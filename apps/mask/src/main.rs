@@ -1,7 +1,7 @@
 //! amethystora-mask: a native app on a made-up computer. A prototype, in no image (see Cargo.toml).
 //!
 //!   amethystora-mask run [--profile NAME | --ephemeral] [--strict] [--gui] [--gpu | --no-gpu] [--audio]
-//!                        [--net isolated|none|host] [--host-port PORT] [--share PATH] [--ro PATH] -- COMMAND…
+//!                        [--microphone] [--net isolated|none|host] [--host-port PORT] [--share PATH] [--ro PATH] -- COMMAND…
 //!   amethystora-mask probe [the same options]
 //!
 //! `run` ends as the command does, or with 125 when it could not be set up, and then the command did not run. `probe` looks for
@@ -12,12 +12,13 @@ mod identity;
 mod plan;
 mod probe;
 mod run;
+mod sound;
 
 #[cfg(test)]
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-const USAGE: &str = "amethystora-mask run|probe [--profile NAME | --ephemeral] [--strict] [--gui] [--gpu | --no-gpu] [--audio] \
+const USAGE: &str = "amethystora-mask run|probe [--profile NAME | --ephemeral] [--strict] [--gui] [--gpu | --no-gpu] [--audio] [--microphone] \
 [--net isolated|none|host] [--host-port PORT] [--share PATH] [--ro PATH] -- COMMAND…";
 
 fn main() -> ExitCode {

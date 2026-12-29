@@ -18,6 +18,7 @@ fn host() -> Host {
         runtime: "/run/user/1000".into(),
         wayland: Some("/run/user/1000/wayland-0".into()),
         bus: Some("/run/user/1000/m/bus".into()),
+        sound: Some("/run/user/1000/m/sound".into()),
         language: "fr_FR.UTF-8".into(),
         etc: vec![
             ("pki".into(), Entry::Folder("/etc/pki".into())),
@@ -57,11 +58,11 @@ fn has(all: &[String], some: &[&str]) -> bool {
 #[test]
 fn reads_the_options() {
     let got = parsed(
-        "--profile Work --gui --audio --host-port 8080 --host-port 5432 -- app --strict -- x",
+        "--profile Work --gui --audio --microphone --host-port 8080 --host-port 5432 -- app --strict -- x",
     )
     .unwrap();
     assert_eq!(got.profile.as_deref(), Some("Work"));
-    assert!(got.gui && got.audio && got.gpu && !got.strict);
+    assert!(got.gui && got.audio && got.microphone && got.gpu && !got.strict);
     assert_eq!(got.ports, [8080, 5432]);
     assert_eq!(got.command, words("app --strict -- x"));
     let plain = parsed("-- id").unwrap();
@@ -74,6 +75,7 @@ fn reads_the_options() {
     assert!(!parsed("--gui --no-gpu -- id").unwrap().gpu);
     for bad in [
         "--net wifi",
+        "--microphone",
         "--net",
         "--host-port 0",
         "--host-port 70000",
@@ -288,6 +290,16 @@ fn a_graphical_app_gets_its_sockets_and_no_more() {
         &all,
         &["--dev-bind", "/dev/dri/renderD128", "/dev/dri/renderD128"]
     ));
+    // A sound server of its own, never this computer's
+    assert!(has(
+        &all,
+        &[
+            "--ro-bind",
+            "/run/user/1000/m/sound",
+            "/run/user/1000/pulse"
+        ]
+    ));
+    assert!(!all.contains(&"/run/user/1000/pulse/native".into()));
     assert!(!all.iter().any(|arg| arg.contains("X11-unix")
         || arg.contains("pipewire")
         || arg.contains("/dev/dri/card")));

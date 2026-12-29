@@ -1,5 +1,5 @@
 //! A launch. This process makes the app's network and firewall, starts bubblewrap in it and waits. Beside it runs the keeper,
-//! which stays in the usual namespaces, starts pasta and the bus proxy from there, and ends them when this process ends, however
+//! which stays in the usual namespaces, starts pasta, the bus proxy and the app's sound server from there, and ends them when this process ends, however
 //! that was. Anything that cannot be set up ends the launch with 125, and the app is not started.
 
 use std::ffi::OsString;
@@ -13,6 +13,7 @@ use std::process::{Child, Command, Stdio};
 
 use crate::identity::{self, Identity};
 use crate::plan::{self, Arg, Host, Net, Options, Plan};
+use crate::sound;
 
 const BWRAP: &str = "/usr/bin/bwrap";
 const PASTA: &str = "/usr/bin/pasta";
@@ -65,7 +66,7 @@ pub fn launch(
     let boot_id = identity::uuid().map_err(failed("no boot_id"))?;
 
     let mut keeper = None;
-    if options.net == Net::Isolated || options.gui {
+    if options.net == Net::Isolated || options.gui || options.audio {
         keeper = Some(Keeper::start(options, &identity, &scratch.0)?);
     }
     if options.net == Net::Isolated {
@@ -79,6 +80,9 @@ pub fn launch(
     }
     if options.gui {
         host.bus = Some(scratch.0.join("bus"));
+    }
+    if options.audio {
+        host.sound = Some(sound::served(&scratch.0));
     }
     let mut plan = plan::sandbox(options, &identity, &boot_id, &host, &folder);
     prepare(&mut plan);
@@ -303,6 +307,17 @@ impl Keeper {
                 Vec::new()
             },
         );
+        list(
+            &mut args,
+            if options.audio {
+                sound::prepare(scratch, identity, options.microphone)
+                    .map_err(failed("the app's sound"))?;
+                let runtime = scratch.parent().ok_or("no folder")?;
+                sound::server(scratch, &runtime.join("pulse"))
+            } else {
+                Vec::new()
+            },
+        );
         let child = Command::new("/proc/self/exe")
             .args(args)
             .stdin(Stdio::piped())
@@ -328,12 +343,12 @@ impl Keeper {
         if said == "ready\n" {
             Ok(())
         } else {
-            Err("the app's network or its bus could not be started".into())
+            Err("the app's network, its bus or its sound could not be started".into())
         }
     }
 }
 
-/// `keep PID FOLDER N PASTA-ARGUMENTS… N PROXY-ARGUMENTS…`: the keeper itself
+/// `keep PID FOLDER N PASTA-ARGUMENTS… N PROXY-ARGUMENTS… N SOUND-ARGUMENTS…`: the keeper itself
 pub fn keep(mut args: impl Iterator<Item = OsString>) -> Said<()> {
     let mut next = || args.next().ok_or("too few words");
     let number = |word: OsString| {
@@ -347,7 +362,7 @@ pub fn keep(mut args: impl Iterator<Item = OsString>) -> Said<()> {
         let length = number(next()?)?;
         (0..length).map(|_| Ok(next()?)).collect()
     };
-    let (pasta, proxy) = (list()?, list()?);
+    let (pasta, proxy, sound) = (list()?, list()?, list()?);
     // SAFETY: a number in, a new descriptor out
     let launched = unsafe {
         let fd = libc::syscall(libc::SYS_pidfd_open, launch, 0);
@@ -365,25 +380,55 @@ pub fn keep(mut args: impl Iterator<Item = OsString>) -> Said<()> {
         if !proxy.is_empty() {
             started.proxy = Some(start_proxy(&proxy, &folder)?);
         }
+        if !sound.is_empty() {
+            let server = started.sound.insert(start_sound(&sound)?);
+            if !sound::ready(&folder, || matches!(server.try_wait(), Ok(None))) {
+                return Err("the app's sound server did not start".into());
+            }
+        }
         println!("ready");
-        let mut wait = libc::pollfd {
-            fd: launched.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: one descriptor, which is open
-        while unsafe { libc::poll(&mut wait, 1, -1) } < 0
-            && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted
-        {}
+        // PipeWire's tunnel ends its server when the computer's one is away for a moment, so it is looked after
+        let every = if sound.is_empty() { -1 } else { 2000 };
+        while !ended(&launched, every) {
+            if let Some(server) = &mut started.sound
+                && !matches!(server.try_wait(), Ok(None))
+                && let Ok(new) = start_sound(&sound)
+            {
+                *server = new;
+            }
+        }
         // A launch that was killed left its folder behind
         let _ = fs::remove_dir_all(&folder);
     }
     Ok(())
 }
 
+/// Whether the process ended, after `wait` milliseconds at most (-1 for no end)
+fn ended(process: &OwnedFd, wait: i32) -> bool {
+    let mut one = libc::pollfd {
+        fd: process.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one descriptor, which is open
+    unsafe { libc::poll(&mut one, 1, wait) > 0 }
+}
+
+fn start_sound(args: &[OsString]) -> Said<Child> {
+    Command::new(BWRAP)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        // It says at every start that it found no bus
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(failed("the app's sound server"))
+}
+
 /// What the keeper ends
 #[derive(Default)]
 struct Started {
+    sound: Option<Child>,
     pasta: Option<OwnedFd>,
     proxy: Option<(Child, io::PipeReader)>,
 }
@@ -401,6 +446,10 @@ impl Drop for Started {
                     0,
                 )
             };
+        }
+        if let Some(sound) = &mut self.sound {
+            let _ = sound.kill();
+            let _ = sound.wait();
         }
         if let Some((proxy, _)) = &mut self.proxy {
             let _ = proxy.kill();

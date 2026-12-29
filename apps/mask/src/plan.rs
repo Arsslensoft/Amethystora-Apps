@@ -15,7 +15,7 @@ pub const HOME: &str = "/home/user";
 const ENDING: [&str; 6] = ["--remount-ro", "/etc", "--remount-ro", "/", "--chdir", HOME];
 const RUNTIME: &str = "/run/user/1000";
 /// The same on every masked computer, so it says nothing
-const HOSTNAME: &str = "localhost";
+pub const HOSTNAME: &str = "localhost";
 /// pasta hands what is sent here to this computer's resolver, so Part A's tracker blocker covers a masked app too
 const RESOLVER: &str = "169.254.1.1";
 /// Never shared, nor anything that leads to one or holds one
@@ -97,6 +97,8 @@ pub struct Options {
     pub gui: bool,
     pub gpu: bool,
     pub audio: bool,
+    /// Only with `audio`: a sound server gives both, so what is given is said
+    pub microphone: bool,
     pub net: Net,
     pub ports: Vec<u16>,
     /// A folder or a file, and whether it is read-only
@@ -104,8 +106,8 @@ pub struct Options {
     pub command: Vec<OsString>,
 }
 
-/// `[--profile NAME | --ephemeral] [--strict] [--gui] [--gpu | --no-gpu] [--audio] [--net WHICH] [--host-port PORT]
-/// [--share PATH] [--ro PATH] -- COMMAND…`
+/// `[--profile NAME | --ephemeral] [--strict] [--gui] [--gpu | --no-gpu] [--audio] [--microphone] [--net WHICH]
+/// [--host-port PORT] [--share PATH] [--ro PATH] -- COMMAND…`
 pub fn options(args: impl IntoIterator<Item = OsString>) -> Result<Options, String> {
     let mut found = Options {
         profile: Some("default".into()),
@@ -113,6 +115,7 @@ pub fn options(args: impl IntoIterator<Item = OsString>) -> Result<Options, Stri
         gui: false,
         gpu: false,
         audio: false,
+        microphone: false,
         net: Net::Isolated,
         ports: Vec::new(),
         shares: Vec::new(),
@@ -141,6 +144,7 @@ pub fn options(args: impl IntoIterator<Item = OsString>) -> Result<Options, Stri
             "--gpu" => gpu = Some(true),
             "--no-gpu" => gpu = Some(false),
             "--audio" => found.audio = true,
+            "--microphone" => found.microphone = true,
             "--net" => {
                 found.net = match value()?.to_str() {
                     Some("isolated") => Net::Isolated,
@@ -166,6 +170,9 @@ pub fn options(args: impl IntoIterator<Item = OsString>) -> Result<Options, Stri
             "--host-port is for --net isolated: none has no network, and host has every port"
                 .into(),
         );
+    }
+    if found.microphone && !found.audio {
+        return Err("--microphone comes with --audio".into());
     }
     if found.strict && gpu == Some(true) {
         return Err("--strict draws without the graphics card, which would name itself".into());
@@ -218,6 +225,8 @@ pub struct Host {
     pub wayland: Option<PathBuf>,
     /// The filtered bus's socket, which the keeper has started
     pub bus: Option<PathBuf>,
+    /// The folder of the app's own sound server, which the keeper has started
+    pub sound: Option<PathBuf>,
     pub language: String,
     /// Entries of ETC that are here, under their names
     pub etc: Vec<(String, Entry)>,
@@ -266,6 +275,7 @@ impl Host {
             wayland: env("WAYLAND_DISPLAY").map(|name| runtime.join(name)),
             runtime,
             bus: None,
+            sound: None,
             language: std::env::var("LANG").unwrap_or_else(|_| "C.UTF-8".into()),
             etc,
             proc_files: there(&PROC_FILES),
@@ -352,6 +362,11 @@ impl Plan {
     }
 }
 
+/// The accounts of the masked computer
+pub fn passwd() -> String {
+    format!("root:x:0:0:root:/root:/bin/bash\nuser:x:1000:1000:user:{HOME}:/bin/bash\n")
+}
+
 /// `folder` is the profile's, with `home`, `work` and `empty` in it; an ephemeral launch has only `empty`
 pub fn sandbox(
     options: &Options,
@@ -415,10 +430,7 @@ pub fn sandbox(
         ("/etc/machine-id", format!("{}\n", identity.machine_id)),
         ("/etc/hostname", format!("{HOSTNAME}\n")),
         ("/etc/hosts", "127.0.0.1 localhost\n::1 localhost\n".into()),
-        (
-            "/etc/passwd",
-            format!("root:x:0:0:root:/root:/bin/bash\nuser:x:1000:1000:user:{HOME}:/bin/bash\n"),
-        ),
+        ("/etc/passwd", passwd()),
         ("/etc/group", "root:x:0:\nuser:x:1000:\n".into()),
         ("/etc/fstab", String::new()),
         ("/etc/crypttab", String::new()),
@@ -541,12 +553,14 @@ pub fn sandbox(
             documents.as_os_str(),
         ]);
     }
-    if options.audio {
-        let socket = host.runtime.join("pulse/native");
+    if options.audio
+        && let Some(folder) = &host.sound
+    {
+        // The folder, not the socket: a server that started again has another one
         plan.add([
             OsStr::new("--ro-bind"),
-            socket.as_os_str(),
-            OsStr::new(&format!("{RUNTIME}/pulse/native")),
+            folder.as_os_str(),
+            OsStr::new(&format!("{RUNTIME}/pulse")),
         ]);
     }
     for file in &host.gpu {
