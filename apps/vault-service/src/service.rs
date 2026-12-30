@@ -147,6 +147,8 @@ struct Session {
     used: u64,
     /// What the SSH agent was asked while this was open, newest last, for the SSH access page: in memory only, and gone at closing
     access: VecDeque<ssh::Access>,
+    /// The same of its protected files, for the File access page (`plugs/files.rs`): kept apart, so that neither pushes the other out
+    files: VecDeque<ssh::Access>,
     next_access: u64,
 }
 
@@ -167,7 +169,7 @@ enum Use {
 /// How many idle times after the person's last answer the use of what they allowed can hold a vault open, at most
 const ALLOWED_FOR: u32 = 4;
 
-/// How many requests to sign the SSH access page keeps
+/// How many requests the SSH access page keeps, and the File access page
 pub const MOST_ACCESS: usize = 200;
 
 pub struct Service {
@@ -442,8 +444,12 @@ impl Service {
             Request::Rename { vault, name } => self.rename(uid, vault.as_deref(), name),
             Request::RemoveThis { vault } => self.remove_this(uid, vault.as_deref()),
             Request::ForgetEverything => self.forget_everything(),
-            Request::Put { kind, id, name, meta, approval, value, vault } => self.put(uid, kind, id, name, meta, approval, value, vault.as_deref()),
-            Request::Get { kind, id } => self.get(uid, kind, id),
+            Request::Put { kind, id: Some(id), name, meta, approval, value, vault, command: Some(command) } if kind == crate::protect::KIND => {
+                crate::plugs::files::put(self, peer, crate::plugs::files::Left { id, name, meta, approval, value, vault, command })
+            }
+            Request::Put { kind, id, name, meta, approval, value, vault, .. } => self.put(uid, kind, id, name, meta, approval, value, vault.as_deref(), false),
+            Request::Get { kind, id, command } if kind == crate::protect::KIND => crate::plugs::files::get(self, peer, id, command),
+            Request::Get { kind, id, .. } => self.get(uid, kind, id),
             Request::List { kind } => self.list(uid, kind.as_deref()),
             Request::Remove { kind, id } => self.remove(uid, kind, id),
             Request::SetApproval { kind, id, approval } => self.set_approval(uid, kind, id, approval),
@@ -813,6 +819,7 @@ impl Service {
             open_when_locked,
             used: account.as_ref().map_or(0, Account::disk_use),
             access: VecDeque::new(),
+            files: VecDeque::new(),
             next_access: 1,
         });
         let was_open = session.vaults.iter().any(|open| open.id() == store.id());
@@ -1178,6 +1185,7 @@ impl Service {
             let prefix = format!("{id}/");
             session.approved.retain(|approved, _| !approved.starts_with(&prefix));
             session.access.retain(|access| access.vault != id);
+            session.files.retain(|access| access.vault != id);
             let empty = session.vaults.is_empty();
             if empty {
                 service.close(uid);
@@ -1338,21 +1346,23 @@ impl Service {
 
     // --- The SSH agent's record and trust (`ssh.rs`) ------------------------------------------------------------------------
 
-    /// Keeps a request to sign for the SSH access page, and says which it is: nothing is kept with no vault open
+    /// Keeps a request for its page, SSH access or File access, and says which it is: nothing is kept with no vault open
     pub(crate) fn note_access(&mut self, uid: u32, mut access: ssh::Access) -> u64 {
         let Some(session) = self.sessions.get_mut(&uid) else { return 0 };
         access.seq = session.next_access;
         session.next_access += 1;
-        if session.access.len() >= MOST_ACCESS {
-            session.access.pop_front();
-        }
         let seq = access.seq;
-        session.access.push_back(access);
+        let kept = if crate::plugs::files::is_file(access.purpose) { &mut session.files } else { &mut session.access };
+        if kept.len() >= MOST_ACCESS {
+            kept.pop_front();
+        }
+        kept.push_back(access);
         seq
     }
 
     fn access_mut(&mut self, uid: u32, seq: u64) -> Option<&mut ssh::Access> {
-        self.sessions.get_mut(&uid)?.access.iter_mut().rev().find(|access| access.seq == seq)
+        let session = self.sessions.get_mut(&uid)?;
+        session.access.iter_mut().rev().chain(session.files.iter_mut().rev()).find(|access| access.seq == seq)
     }
 
     pub(crate) fn settle_access(&mut self, uid: u32, seq: u64, outcome: Outcome) {
@@ -1368,12 +1378,12 @@ impl Service {
         }
     }
 
-    /// What was asked of the agent with what is open, newest first, each saying whether its program is trusted with its key now
-    pub(crate) fn accesses(&self, uid: u32) -> Vec<Value> {
+    /// What was asked of the agent, or for the protected files, with what is open, newest first, each saying whether its program is
+    /// trusted with that key or file now
+    pub(crate) fn accesses(&self, uid: u32, files: bool) -> Vec<Value> {
         let Some(session) = self.sessions.get(&uid) else { return Vec::new() };
-        session
-            .access
-            .iter()
+        let kept = if files { &session.files } else { &session.access };
+        kept.iter()
             .rev()
             .map(|access| {
                 let trusted = access.trustable() && self.trusted(uid, &access.vault, &access.id).iter().any(|trust| ssh::covers(trust, &access.program));
@@ -1382,7 +1392,7 @@ impl Service {
             .collect()
     }
 
-    /// The programs trusted with this key, in its vault's meta
+    /// The programs trusted with this key or protected file, in its vault's meta
     pub(crate) fn trusted(&self, uid: u32, vault: &str, id: &str) -> &[Vec<String>] {
         self.sessions
             .get(&uid)
@@ -1391,13 +1401,13 @@ impl Service {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// Every open vault's trust, by key, for the page and the key's own view: `[{vault, id, programs}]`
-    pub(crate) fn all_trust(&self, uid: u32) -> Vec<Value> {
+    /// Every open vault's trust of one kind of item, by its id, for the page and the item's own view: `[{vault, id, programs}]`
+    pub(crate) fn all_trust(&self, uid: u32, kind: &str) -> Vec<Value> {
         let Some(session) = self.sessions.get(&uid) else { return Vec::new() };
         let mut out = Vec::new();
         for store in session.vaults.iter().rev() {
             for (id, chains) in &store.meta.trust {
-                if store.entry(protocol::KIND_KEY, id).is_some() {
+                if store.entry(kind, id).is_some() {
                     let programs: Vec<Value> = chains.iter().map(|chain| json!({"program": chain, "shown": crate::peer::shown(chain)})).collect();
                     out.push(json!({"vault": store.id(), "id": id, "programs": programs}));
                 }
@@ -1406,7 +1416,7 @@ impl Service {
         out
     }
 
-    /// Adds or takes away one trusted chain of a key, and writes the vault's meta. What asks first is the caller's to say.
+    /// Adds or takes away one trusted chain of a key or a protected file, and writes the vault's meta. What asks first is the caller's to say.
     pub(crate) fn change_trust(&mut self, uid: u32, vault: &str, id: &str, chain: &[String], add: bool) -> Result<(), Trouble> {
         let store = self.store_of(uid, vault).map_err(|_| Trouble::NotFound)?;
         let mut chains = store.meta.trust.get(id).cloned().unwrap_or_default();
@@ -1461,8 +1471,9 @@ impl Service {
         self.first_open(uid).map(|store| store.id().to_string())
     }
 
+    /// `unasked` is for what a trusted command left in its own protected file, and never lowers how often the file asks (`plugs/files.rs`)
     #[allow(clippy::too_many_arguments)]
-    fn put(&mut self, uid: u32, kind: String, id: Option<String>, name: String, meta: Value, approval: Option<Approval>, value: Value, vault: Option<&str>) -> Next {
+    pub(crate) fn put(&mut self, uid: u32, kind: String, id: Option<String>, name: String, meta: Value, approval: Option<Approval>, value: Value, vault: Option<&str>, unasked: bool) -> Next {
         if service_only(&kind) {
             return Next::refuse(Refusal::Refused);
         }
@@ -1509,6 +1520,7 @@ impl Service {
                 }
                 next
             }
+            Some(old) if unasked && !lowers(old) => keep(self, uid, &target, &kind, &id, &name, &meta, &value),
             // Changing an item is using it; and lowering how often it asks always asks
             Some(old) => {
                 let force = lowers(old);
@@ -1519,7 +1531,7 @@ impl Service {
         }
     }
 
-    fn get(&mut self, uid: u32, kind: String, id: String) -> Next {
+    pub(crate) fn get(&mut self, uid: u32, kind: String, id: String) -> Next {
         if service_only(&kind) {
             return if self.sessions.contains_key(&uid) { Next::refuse(Refusal::Refused) } else { self.closed_or_not_set_up(uid) };
         }
@@ -1527,8 +1539,13 @@ impl Service {
             return self.closed_or_not_set_up(uid);
         }
         let (kind_there, id_there) = (kind.clone(), id.clone());
-        self.with_approval(uid, &kind_there, &id_there, Action::Use, say::USE_ITEM, false, move |service, vault| match service.store_of(uid, vault) {
-            Ok(store) => match store.get(&kind, &id) {
+        self.with_approval(uid, &kind_there, &id_there, Action::Use, say::USE_ITEM, false, move |service, vault| service.hand_over(uid, vault, &kind, &id))
+    }
+
+    /// An item as `get` answers with it, once whatever has to say yes has
+    pub(crate) fn hand_over(&mut self, uid: u32, vault: &str, kind: &str, id: &str) -> Next {
+        match self.store_of(uid, vault) {
+            Ok(store) => match store.get(kind, id) {
                 Ok(value) => {
                     if kind == KIND_PASSWORD {
                         return Next::Answer(json!({"ok": true, "kind": kind, "id": id, "vault": vault, "value": value, "copy": "secret"}));
@@ -1538,7 +1555,7 @@ impl Service {
                 Err(trouble) => Next::trouble(trouble),
             },
             Err(why) => Next::refuse(why),
-        })
+        }
     }
 
     fn closed_or_not_set_up(&self, uid: u32) -> Next {
@@ -1575,8 +1592,8 @@ impl Service {
         let (kind_there, id_there) = (kind.clone(), id.clone());
         self.with_approval(uid, &kind_there, &id_there, Action::Use, say::REMOVE_ITEM, true, move |service, vault| match service.write_in(uid, vault, &kind, &id, 0, |store| {
             store.remove(&kind, &id)?;
-            // The programs trusted with a key go with it: a new key by the same id trusts nobody
-            if kind == protocol::KIND_KEY && store.meta.trust.remove(&id).is_some() {
+            // The programs trusted with a key or a protected file go with it: a new one by the same id trusts nobody
+            if (kind == protocol::KIND_KEY || kind == crate::protect::KIND) && store.meta.trust.remove(&id).is_some() {
                 store.write_meta()?;
             }
             Ok(())

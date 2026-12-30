@@ -250,7 +250,8 @@ fn purpose(data: &[u8], blob: &[u8]) -> Purpose {
     if shaped { Purpose::Login } else { Purpose::Other }
 }
 
-/// One request to sign, as the Vault's SSH access page lists it. Kept in memory only, with what is open: closing forgets it.
+/// One request to sign, as the Vault's SSH access page lists it, or one for a protected file, as its File access page does (`plugs/files.rs`).
+/// Kept in memory only, with what is open: closing forgets it.
 #[derive(Clone, Debug)]
 pub struct Access {
     pub seq: u64,
@@ -258,6 +259,7 @@ pub struct Access {
     pub at: u64,
     pub vault: String,
     pub id: String,
+    /// What the key, or the protected file, is called
     pub key: String,
     /// The program and what started it, as `Peer::lineage` read them: their own word, which proves nothing
     pub program: Vec<String>,
@@ -316,20 +318,30 @@ impl Access {
             "outcome": outcome,
             "how": how,
             "trusted": trusted,
-            // Only a login from this computer is ever let through by trust: a message or a forwarded connection always asks
+            // Of the agent's, only a login from this computer is ever let through by trust: a message or a forwarded connection
+            // always asks. Of the files', only a run whose command says something of what runs
             "trustable": self.trustable(),
             "suggested": suggested(&self.program),
         })
     }
 
     pub fn trustable(&self) -> bool {
-        !self.forwarded && self.purpose == "login"
+        match self.purpose {
+            "login" => !self.forwarded,
+            crate::plugs::files::RUN => self.program.first().is_some_and(|command| !starts_others(command)),
+            _ => false,
+        }
     }
 }
 
 /// What starts a program and says nothing of which one it is: a terminal's shell, a multiplexer. A trust is the program alone when
 /// it was started by one of these, and the program and what started it otherwise (`ssh` from `git`).
 const STARTERS: &[&str] = &["sh", "bash", "dash", "zsh", "fish", "ksh", "tcsh", "csh", "nu", "xonsh", "elvish", "tmux", "screen", "zellij", "sudo", "run0", "env", "flatpak-spawn"];
+
+/// Whether this says nothing of what runs: a trust of `bash` would be one of everything
+pub fn starts_others(name: &str) -> bool {
+    STARTERS.contains(&name)
+}
 
 /// The chain "Allow program" trusts for a request from this chain
 pub fn suggested(program: &[String]) -> Vec<String> {
@@ -346,7 +358,7 @@ pub fn covers(trust: &[String], program: &[String]) -> bool {
     !trust.is_empty() && program.starts_with(trust)
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 

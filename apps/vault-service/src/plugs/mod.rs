@@ -9,6 +9,7 @@
 mod authenticator;
 mod backup;
 mod certs;
+pub mod files;
 pub mod keys;
 mod machine;
 mod moving;
@@ -63,6 +64,9 @@ const TABLE: &[(&str, Plug)] = &[
     ("ssh-access", keys::ssh_access),
     ("ssh-trust", keys::ssh_trust),
     ("ssh-untrust", keys::ssh_untrust),
+    ("file-access", files::access),
+    ("file-trust", files::trust),
+    ("file-untrust", files::untrust),
     ("cert-profiles", certs::profiles),
     ("cert-new", certs::new),
     ("cert-list", certs::list),

@@ -128,19 +128,20 @@ pub struct Meta {
     pub password: Option<String>,
     pub recovery: String,
     pub created: u64,
-    /// The programs a person let sign SSH logins with a key of this vault without being asked, by key id: each a chain of the
+    /// The programs a person let sign SSH logins with a key of this vault, or use one of its protected files, without being asked,
+    /// by the item's id: each a chain of the
     /// names they call themselves, the program first and then what started it (`apps/vault-service/src/ssh.rs`). Here and not in
     /// an item's meta, so that no program writes it along with an item and sync never carries it to another computer.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub trust: BTreeMap<String, Vec<Vec<String>>>,
 }
 
-/// How many programs one key may trust, how many names a chain holds, and how long a name may be
+/// How many programs one key or protected file may trust, how many names a chain holds, and how long a name may be
 pub const MOST_TRUSTED: usize = 16;
 pub const MOST_CHAIN: usize = 4;
 pub const MOST_LINK: usize = 100;
 
-/// Whether this is a chain the trust of a key may hold: one to `MOST_CHAIN` names, none of them empty or too long
+/// Whether this is a chain the trust of a key or a protected file may hold: one to `MOST_CHAIN` names, none of them empty or too long
 pub fn trust_shaped(chain: &[String]) -> bool {
     (1..=MOST_CHAIN).contains(&chain.len()) && chain.iter().all(|name| !name.is_empty() && name.chars().count() <= MOST_LINK && !name.chars().any(char::is_control))
 }

@@ -19,6 +19,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
+use amethystora_vault_core::store::MOST_LINK;
 use amethystora_vault_service::protect::{self, Place, Tree, Why, KIND};
 
 use super::{call, Args, USAGE};
@@ -447,6 +448,21 @@ fn lock_item(id: &str) -> Result<OwnedFd, u8> {
     Ok(held)
 }
 
+/// The name of a command's program, which the prompt and the window's File access page say
+fn name_of(command: &[OsString]) -> Option<String> {
+    let name: String = Path::new(command.first()?).file_name()?.to_string_lossy().chars().take(MOST_LINK).collect();
+    Some(name).filter(|name| !name.is_empty())
+}
+
+/// The file for this command
+fn asking_for(id: &str, command: &[OsString]) -> Value {
+    let mut request = json!({"op": "get", "kind": KIND, "id": id});
+    if let Some(name) = name_of(command) {
+        request["command"] = json!(name);
+    }
+    request
+}
+
 fn run_protected(args: &Args, item: &Value, command: &[OsString], started: &mut bool, held: Option<(OwnedFd, Value)>, shared: Option<&Shared>) -> Result<(), u8> {
     let (id, name) = (id_of(item)?, item["name"].as_str().ok_or(6u8)?.to_string());
     let path = item["meta"]["path"].as_str().ok_or(6u8)?.to_string();
@@ -458,7 +474,7 @@ fn run_protected(args: &Args, item: &Value, command: &[OsString], started: &mut 
         Some(held) => held,
         None => {
             let lock = lock_item(&id)?;
-            (lock, call(json!({"op": "get", "kind": KIND, "id": id}))?)
+            (lock, call(asking_for(&id, command))?)
         }
     };
     // The vault it came from, which what the command leaves goes back to: with several open, the first is not necessarily this one
@@ -537,7 +553,7 @@ fn run_protected(args: &Args, item: &Value, command: &[OsString], started: &mut 
                     eprintln!("{}", args.say("say-emptied", "The command left the file empty, so the sealed copy was kept as it was."));
                 } else {
                     let old = (after.what == protect::What::File).then(|| Tree::file(&old_data, old_mode));
-                    sealed = seal_back(args, &id, &name, &vault, item, &after, code, old.as_ref());
+                    sealed = seal_back(args, &id, &name, &vault, item, &after, code, old.as_ref(), command);
                 }
             }
             Ok(_) => {}
@@ -585,7 +601,7 @@ fn say_left(args: &Args, left: &protect::Left) {
 /// an error after changing its file most likely refreshed its login first (a token the provider has taken back already), so what it left goes
 /// in place, and the copy from before beside it. A folder is always kept the first way.
 #[allow(clippy::too_many_arguments)]
-fn seal_back(args: &Args, id: &str, name: &str, vault: &str, item: &Value, after: &Tree, code: i32, old: Option<&Tree>) -> Result<(), u8> {
+fn seal_back(args: &Args, id: &str, name: &str, vault: &str, item: &Value, after: &Tree, code: i32, old: Option<&Tree>, command: &[OsString]) -> Result<(), u8> {
     let unsealable = |trouble| {
         eprintln!("{}", args.say("say-unsealable", "What the command left cannot be sealed again, so the file stays as it was before it ran."));
         why(trouble)
@@ -625,6 +641,10 @@ fn seal_back(args: &Args, id: &str, name: &str, vault: &str, item: &Value, after
         }
         request["id"] = json!(id);
         request["name"] = json!(name);
+        // Of a command trusted with the file, this goes in unasked too
+        if let Some(command) = name_of(command) {
+            request["command"] = json!(command);
+        }
     }
     match put_asking(args, &request) {
         Ok(()) if failed => eprintln!("{}", args.say("say-killed", "The command did not end well after changing the file. What it left is sealed beside the old copy, under its own name. See: ame vault protected")),
@@ -747,7 +767,7 @@ fn keep(args: &Args, item: &Value, command: &[OsString], started: &mut bool, loc
     let (read_end, write_end) = unsafe { (<OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(ends[0]), <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(ends[1])) };
     let door_path = run_folder()?.join(format!("{id}.door"));
     // The person says yes here, to the process they started: the keeper, its child, is given what the vault answered
-    let answer = call(json!({"op": "get", "kind": KIND, "id": id}))?;
+    let answer = call(asking_for(id, command))?;
     // SAFETY: this process has one thread
     match unsafe { libc::fork() } {
         -1 => Err(6),
@@ -989,7 +1009,7 @@ fn join(args: &Args, id: &str, command: &[OsString], started: &mut bool) -> Resu
         return Err(AGAIN);
     }
     // The person says yes to this command too, as to every use: a join is never quieter than a first run
-    drop(call(json!({"op": "get", "kind": KIND, "id": id}))?);
+    drop(call(asking_for(id, command))?);
     // Asked once: from here a keeper that does not answer is a file in use, never a reason to ask again
     let stream = UnixStream::connect(&door).map_err(|_| why(Why::InUse))?;
     let spaces = take_spaces(&stream).ok_or(why(Why::InUse))?;

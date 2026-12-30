@@ -201,6 +201,17 @@ pub fn seg(choices: &[(&str, String)], current: &str, on_change: impl Fn(&str) +
     row
 }
 
+/// Puts a `seg` back on one of its choices, by its place. Its `on_change` hears it, as it does a press.
+pub fn seg_back(row: &gtk::Box, at: usize) {
+    let mut child = row.first_child();
+    for _ in 0..at {
+        child = child.and_then(|child| child.next_sibling());
+    }
+    if let Some(button) = child.and_downcast::<gtk::ToggleButton>() {
+        button.set_active(true);
+    }
+}
+
 /// A choice drawn as a tile with a line under its name, one of a group: the kinds of key
 pub fn tile(name: &str, sub: &str, group: &RefCell<Option<gtk::ToggleButton>>, on_chosen: impl Fn() + 'static) -> gtk::ToggleButton {
     let words = ui::vbox(2, &[]);
