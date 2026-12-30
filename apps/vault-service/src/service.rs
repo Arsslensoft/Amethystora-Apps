@@ -199,6 +199,10 @@ pub struct Service {
     pub sync: crate::sync::Hub,
     /// The open vaults' sites, for `lookalike`
     lookalike: crate::lookalike::Cache,
+    /// The safe room's account, and whose room is open (`plugs/offer.rs`)
+    pub room: crate::plugs::offer::Door,
+    /// Logins a safe room offered, by the person they wait for
+    pub(crate) offers: HashMap<u32, crate::plugs::offer::Offer>,
 }
 
 fn no_secret<T>(_: T) -> Next {
@@ -208,13 +212,18 @@ fn no_secret<T>(_: T) -> Next {
 impl Service {
     pub fn new(config: Config, chip: Arc<dyn Chip>, outside: Box<dyn Outside>) -> Service {
         vaults::sweep_forgotten(&config.state);
-        Service { config, chip, outside, sessions: HashMap::new(), drafts: HashMap::new(), staged: HashMap::new(), staging: HashMap::new(), staged_life: STAGED_LIFE, made: HashMap::new(), closes: HashMap::new(), closes_of_all: 0, closed: Vec::new(), locked: Vec::new(), locks: HashMap::new(), sync: crate::sync::Hub::default(), lookalike: Default::default() }
+        Service { config, chip, outside, sessions: HashMap::new(), drafts: HashMap::new(), staged: HashMap::new(), staging: HashMap::new(), staged_life: STAGED_LIFE, made: HashMap::new(), closes: HashMap::new(), closes_of_all: 0, closed: Vec::new(), locked: Vec::new(), locks: HashMap::new(), sync: crate::sync::Hub::default(), lookalike: Default::default(), room: Default::default(), offers: HashMap::new() }
     }
 
     /// Whether the account is served at all: it has a login session, or it has none and lingers. The second is served the
     /// `background` key and nothing else (`request`), since nobody is there to approve anything.
     pub fn serves(&self, uid: u32) -> bool {
         self.outside.has_session(uid) || self.outside.lingering(uid)
+    }
+
+    /// Whether this is the account a safe room runs under
+    pub fn is_room(&self, uid: u32) -> bool {
+        self.room.uid == Some(uid)
     }
 
     /// Whether the account has a login session
@@ -259,7 +268,7 @@ impl Service {
 
     /// Whether anything keeps the service from going away
     pub fn is_quiet(&self) -> bool {
-        self.sessions.is_empty() && self.drafts.is_empty() && self.staged.is_empty() && self.made.is_empty()
+        self.sessions.is_empty() && self.drafts.is_empty() && self.staged.is_empty() && self.made.is_empty() && self.offers.is_empty()
     }
 
     pub fn is_open(&self, uid: u32) -> bool {
@@ -272,7 +281,8 @@ impl Service {
         let drafts = self.drafts.values().map(|(_, since)| *since + DRAFT_PATIENCE);
         let staged = self.staged.values().chain(self.made.values()).map(|(_, since)| *since + STAGED_PATIENCE);
         let lives = self.staged.keys().filter_map(|uid| self.staging.get(uid)).map(|began| *began + self.staged_life);
-        idle.chain(drafts).chain(staged).chain(lives).chain(self.sync.deadline()).min()
+        let offers = self.offers.values().map(crate::plugs::offer::Offer::ends);
+        idle.chain(offers).chain(drafts).chain(staged).chain(lives).chain(self.sync.deadline()).min()
     }
 
     pub fn tick(&mut self, now: Instant) {
@@ -284,6 +294,7 @@ impl Service {
         self.drafts.retain(|_, (_, since)| *since + DRAFT_PATIENCE > now);
         self.expire_staged(now);
         self.made.retain(|_, (_, since)| *since + STAGED_PATIENCE > now);
+        self.offers.retain(|_, offer| offer.ends() > now);
     }
 
     /// Lets go of a backup brought in that stopped coming, or that has held the place for its whole life: the second is
@@ -313,6 +324,7 @@ impl Service {
     pub fn close_all(&mut self) {
         self.closes_of_all += 1;
         self.closed.push(None);
+        self.offers.clear();
         self.sessions.clear();
         self.lookalike.clear();
         self.drafts.clear();
@@ -338,6 +350,7 @@ impl Service {
             }
             Event::Sleeping | Event::Lost => self.close_all(),
             Event::SessionsLeft(left) => {
+                self.offers.retain(|uid, _| left.contains(uid));
                 let gone: Vec<u32> = self.sessions.keys().filter(|uid| !left.contains(uid)).copied().collect();
                 for uid in gone {
                     self.close(uid);
@@ -376,6 +389,14 @@ impl Service {
             Err(why) => return Next::refuse(why),
         };
         let uid = peer.uid;
+        // The safe room's account sends an offer and nothing else, and nobody else sends one
+        let offered = matches!(&request, Request::Plug { op, .. } if op == "offer-put");
+        if offered || self.is_room(uid) {
+            return match &request {
+                Request::Plug { body, .. } if offered && self.is_room(uid) => crate::plugs::offer::put(self, body).unwrap_or_else(Next::refuse),
+                _ => Next::refuse(Refusal::Refused),
+            };
+        }
         // The network guard's, before any session check: root is logged in nowhere, and may ask nothing else by it
         if let Request::Plug { op, body } = &request
             && op == "lookalike"
@@ -555,6 +576,8 @@ impl Service {
             "idle_minutes": account.file.idle_minutes,
             "background": account.file.background.is_some(),
             "open_when_locked": account.file.open_when_locked,
+            // Logins a safe room offered, which the window shows once a vault is open
+            "offered": crate::plugs::offer::count(self, uid),
             "vaults": vaults::describe(&account, &open),
         }))
     }

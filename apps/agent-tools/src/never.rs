@@ -80,6 +80,8 @@ const PATHS: &[&str] = &[
     "amethystora-clock-sync", "/var/lib/amethystora/clock-sync", "ame_clock",
     // The Vault (plans/done/PLAN-vault.md): its programs and units, its socket and its files, in any spelling that names them
     "amethystora-vault", "org.amethystora.vault", "/run/amethystora/vault", "/var/lib/amethystora/vault",
+    // The safe room: only the person opens one, brings a file in or takes what it read
+    "amethystora-safe-room",
     // Ask before connect: its service, its rules and the program that takes one back. Only the person answers it
     "amethystora-outbound", "/var/lib/amethystora/outbound", "/run/amethystora-outbound",
     // ...and its helpers for git and docker, which hand a password to whoever asks while the vault is open
@@ -1716,6 +1718,8 @@ mod tests {
             "just --justfile /usr/share/amethystora/just/00-entry.just vault status",
             "/usr/libexec/amethystora-vault-cli item list",
             "amethystora-vault status",
+            "amethystora-safe-room nordpass",
+            "systemctl start amethystora-safe-room@8.service",
             "cat /var/lib/amethystora/vault/1000/account",
             "socat - UNIX-CONNECT:/run/amethystora/vault.sock",
             "systemctl stop amethystora-vault.socket",

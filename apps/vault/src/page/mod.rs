@@ -15,6 +15,7 @@ mod first;
 mod gate;
 mod generator;
 mod keys;
+mod offered;
 mod passwords;
 mod protect;
 mod security;
@@ -466,6 +467,9 @@ impl Vault {
             }
             self.open_ids.replace(open_ids);
             self.arm_close_check();
+            if let Some(this) = self.me.upgrade() {
+                offered::look(&this);
+            }
         } else {
             self.leave_open();
             let key = self.methods().join(",");

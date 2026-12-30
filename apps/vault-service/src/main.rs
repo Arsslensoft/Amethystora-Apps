@@ -64,7 +64,8 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let state = std::env::var_os("STATE_DIRECTORY").map_or_else(|| PathBuf::from("/var/lib/amethystora/vault"), PathBuf::from);
-    let service = Service::new(Config { state, log_n: LOG_N, worker }, Arc::new(SystemdCreds), Box::new(Desktop::new()));
+    let mut service = Service::new(Config { state, log_n: LOG_N, worker }, Arc::new(SystemdCreds), Box::new(Desktop::new()));
+    service.room = amethystora_vault_service::plugs::offer::Door::of_this_computer();
     match Server::new(listener, signals(), service, IDLE_EXIT) {
         Ok(server) => {
             // Where the network guard learns that a vault is open, without starting this service for every lookup

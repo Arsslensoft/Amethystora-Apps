@@ -1,0 +1,18 @@
+# The safe room's window (plans/everybody/PLAN-safe-room.md): the page on the person's desktop that opens a room, and the panel inside it.
+# What reads a password manager's export is here (read.rs), and runs only in the room.
+[package]
+name = "amethystora-safe-room"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+amethystora-ui.workspace = true
+amethystora-safe-room-service.workspace = true
+amethystora-vault-client.workspace = true
+amethystora-vault-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+zeroize.workspace = true

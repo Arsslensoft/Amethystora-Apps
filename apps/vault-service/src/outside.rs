@@ -60,6 +60,8 @@ pub mod say {
     pub const SHOW_CODES: &str = "A program calling itself $(program) asks to show every recovery code of “$(item)”.";
     pub const EXPORT_ALL: &str = "A program calling itself $(program) asks to take every authenticator account and recovery code out of Amethystora Vault.";
     pub const REPLACE_ITEMS: &str = "A program calling itself $(program) asks to replace your authenticator accounts in Amethystora Vault with an import.";
+    pub const TAKE_OFFER: &str = "A program calling itself $(program) asks to add the logins your safe room read, $(item) in all, to Amethystora Vault.";
+    pub const TAKE_OFFER_INTO: &str = "A program calling itself $(program) asks to add the logins your safe room read, $(item) in all, to “$(detail)” in Amethystora Vault.";
     pub const ISSUE_CERT: &str = "A program calling itself $(program) asks Amethystora Vault to issue the certificate “$(item)”.";
     pub const DEVICE_IDENTITY: &str = "A program calling itself $(program) asks Amethystora Vault to issue the identity certificate of this machine, “$(item)”.";
     pub const ROTATE_ROOT: &str = "A program calling itself $(program) asks to replace the root certificate of this machine. Everyone who trusted the old one has to stop by hand.";

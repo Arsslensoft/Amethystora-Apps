@@ -96,6 +96,8 @@ hotel wifi login page does not open	knowledge/by-design#no-login-page-on-a-hotel
 where do i keep my passwords safely	manual/vault#*|knowledge/vault#*|manual/faq#where-do-i-keep-my-passwords
 recovery key for my vault	manual/vault#the-recovery-key|knowledge/vault#questions-you-will-get*|manual/vault#how-it-opens
 can the ai agent read my passwords	knowledge/vault#the-agent-stays-out*|manual/ai-agent#privacy
+export my passwords from nordpass	manual/safe-room*
+move from my old password manager to the vault	manual/safe-room*|manual/vault-items#passwords*
 add an authenticator code from a qr code	manual/vault-items#adding-one|manual/vault-items#authenticator-codes*
 sign a pdf with my own certificate	manual/vault-certificates#signing-a-pdf|manual/vault-certificates*
 keep my ssh key in the vault and sign in with it	manual/vault-secrets#the-ssh-agent|manual/vault-secrets*

@@ -136,6 +136,8 @@ cargo build --release --locked -p amethystora-vault-service -p amethystora-vault
 # introspection, linked against the image's own Mutter (whose libraries carry GNOME's major version), and its typelib,
 # compiled from the hand-written GIR against Mutter's
 cargo build --release --locked -p amethystora-glass
+# The safe room (no GTK): the service that opens it and the program that clears its memory afterwards. Its window is one of the apps
+cargo build --release --locked -p amethystora-safe-room-service
 # polkit's prompt with the fingerprint, a security key and the password at the same time (etc/pam.d/polkit-1): a PAM module,
 # loaded into polkit's root helper, with nothing in it but libc
 cargo build --release --locked -p amethystora-pam-any
@@ -144,6 +146,11 @@ MUTTER_API="$(pkg-config --list-package-names | sed -n 's/^mutter-clutter-\([0-9
 sed -e "s|@LIBRARY@|/usr/lib64/amethystora/libamethystora_glass.so|" -e "s|@MUTTER@|${MUTTER_API}|g" \
     /tmp/apps/glass/AmethystoraGlass-1.gir.in >/tmp/AmethystoraGlass-1.gir
 gi-compile-repository --includedir "/usr/lib64/mutter-${MUTTER_API}" -o /tmp/AmethystoraGlass-1.typelib /tmp/AmethystoraGlass-1.gir
+# The safe room's window layout: a plugin its own compositor loads by path, never GNOME Shell
+MUTTER_FLAGS="$(pkg-config --cflags --libs "libmutter-${MUTTER_API}")"
+read -ra MUTTER_FLAGS <<<"${MUTTER_FLAGS}"
+gcc -shared -fPIC -O2 -Wall -Wextra -Wno-unused-parameter -Wno-cast-function-type -o /tmp/libamethystora_safe_room.so \
+    /tmp/apps/safe-room-service/display/room.c "${MUTTER_FLAGS[@]}"
 grep -q "libmutter-clutter-${MUTTER_API}\.so" <<<"$(ldd "${CARGO_TARGET_DIR}/release/libamethystora_glass.so")" ||
     { echo "::error::libamethystora_glass.so is not linked against Mutter ${MUTTER_API}'s Clutter"; exit 1; }
 
@@ -154,11 +161,12 @@ install -Dpm0755 "${CARGO_TARGET_DIR}/release/amethystora-outbound" /out/amethys
 for program in amethystora-agent-tools amethystora-agent-root amethystora-clipboard-seal amethystora-connect amethystora-freeze-guard amethystora-move amethystora-plugin-host amethystora-plugin-root \
     amethystora-vault-service amethystora-vault-cli amethystora-vault-work amethystora-vault-net \
     git-credential-amethystora docker-credential-amethystora amethystora-net-guard amethystora-dns-block \
-    amethystora-dev-names amethystora-dev-project; do
+    amethystora-dev-names amethystora-dev-project amethystora-safe-room-service amethystora-safe-room-clear; do
     install -Dpm0755 "${CARGO_TARGET_DIR}/release/${program}" "/out/${program}"
 done
 install -Dpm0755 "${CARGO_TARGET_DIR}/release/libamethystora_vault_pkcs11.so" /out/libamethystora_vault_pkcs11.so
 install -Dpm0755 "${CARGO_TARGET_DIR}/release/libamethystora_glass.so" /out/libamethystora_glass.so
+install -Dpm0755 /tmp/libamethystora_safe_room.so /out/libamethystora_safe_room.so
 install -Dpm0755 "${CARGO_TARGET_DIR}/release/libpam_amethystora_any.so" /out/pam_amethystora_any.so
 install -Dpm0644 /tmp/AmethystoraGlass-1.typelib /out/AmethystoraGlass-1.typelib
 # The service holds every open vault's keys and must never map libcrypto (its memory is 8 MB, and libcrypto parses what it is
@@ -178,13 +186,13 @@ grep -q 'libbpf\.so\.1' <<<"$(ldd "${CARGO_TARGET_DIR}/release/amethystora-senso
 # terms ask for their notices to travel with the program
 cargo tree --locked -p amethystora-apps -p amethystora-sensor -p amethystora-outbound -p amethystora-agent-tools -p amethystora-clipboard-seal -p amethystora-connect -p amethystora-freeze-guard \
     -p amethystora-move -p amethystora-plugin-host -p amethystora-vault-service -p amethystora-vault-pkcs11 -p amethystora-vault-net -p amethystora-glass \
-    -p amethystora-pam-any -p amethystora-net-guard -p amethystora-dns-block -p amethystora-dev-names -p amethystora-dev-project -e normal --prefix none --format '{p}' |
+    -p amethystora-pam-any -p amethystora-net-guard -p amethystora-dns-block -p amethystora-dev-names -p amethystora-dev-project -p amethystora-safe-room-service -e normal --prefix none --format '{p}' |
     sed -n 's/^\([^ ]*\) v\([^ ]*\)\( (\*)\)\{0,1\}$/\1\t\2/p' | sort -u >/tmp/built.tsv
 cargo metadata --locked --format-version 1 >/tmp/metadata.json
 jq -r '.packages[] | select(.source != null)
     | [.name, .version, (.license // "see its licence file"), (.repository // ""), (.manifest_path | sub("/Cargo.toml$"; ""))]
     | @tsv' /tmp/metadata.json | sort -u >/tmp/packages.tsv
-printf '# The Rust crates built into the Amethystora apps, amethystora-sensor, the agent tools, the clipboard seal, the phone link, the freeze guard, the move, the plugin host, the Vault, the glass, the polkit PAM module, the network guard and the tracker responder: name, version, licence, source\n' \
+printf '# The Rust crates built into the Amethystora apps, amethystora-sensor, the agent tools, the clipboard seal, the phone link, the freeze guard, the move, the plugin host, the Vault, the glass, the polkit PAM module, the network guard, the tracker responder and the safe room: name, version, licence, source\n' \
     >/out/licenses/CRATES
 missing=()
 while IFS=$'\t' read -r name version licence repository folder; do
@@ -226,6 +234,6 @@ cp -a /ctx/apps /stage/apps
 for file in "${!MODEL[@]}"; do echo "${MODEL[${file}]}  ${file}"; done | sort -k2 >/stage/model.sha256
 
 cd /
-rm -rf /tmp/apps /tmp/target /tmp/cargo /tmp/AmethystoraGlass-1.gir /tmp/AmethystoraGlass-1.typelib /tmp/built.tsv /tmp/packages.tsv /tmp/metadata.json
+rm -rf /tmp/apps /tmp/target /tmp/cargo /tmp/AmethystoraGlass-1.gir /tmp/AmethystoraGlass-1.typelib /tmp/libamethystora_safe_room.so /tmp/built.tsv /tmp/packages.tsv /tmp/metadata.json
 
 echo "::endgroup::"
