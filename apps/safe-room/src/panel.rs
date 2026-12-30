@@ -445,8 +445,10 @@ impl Panel {
         self.stage.append(&paragraph(&t!("Nothing in this room is written to a disk, and no other program can read it. When you close it, all of it is gone."), &["room-small"]));
         // A file may have been read while the picture and the word were chosen
         self.draw();
-        // The Enter that kept the word must not press a button of this page if it comes twice. The first Tab goes to the first of them.
-        gtk::prelude::GtkWindowExt::set_focus(&self.shell.window, gtk::Widget::NONE);
+        // The page has the keyboard, not a button GTK picks by what is drawn already: the Enter that kept the word presses none if it
+        // comes twice, and the first Tab goes to the first of them.
+        self.stage.set_focusable(true);
+        self.stage.grab_focus();
         self.browse();
     }
 
@@ -537,8 +539,12 @@ impl Panel {
             });
             if *last != print {
                 *last = print;
+                let in_use = gtk::prelude::GtkWindowExt::focus(&self.shell.window).is_some_and(|one| one.is_ancestor(card));
                 ui::clear(card);
                 self.fill(card, file, &about, &left, read.as_ref());
+                if in_use {
+                    self.stage.grab_focus();
+                }
             }
             self.list.reorder_child_after(card, above.as_ref());
             above = Some(card.clone());

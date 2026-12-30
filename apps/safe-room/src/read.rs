@@ -307,10 +307,12 @@ pub fn export(bytes: &[u8], also: &str, keeper: bool) -> Result<Export, Problem>
         return Err(Problem::NotLogins);
     }
     let mut export = Export::default();
-    for row in rows {
+    for mut row in rows {
+        // A row cut short has its last cells empty
+        row.resize(row.len().max(columns.width), String::new());
+        let Some(password) = columns.password.and_then(|at| row.get(at)) else { continue };
         let cell = |column: Option<usize>| column.and_then(|at| row.get(at)).map_or("", String::as_str);
         let left = &mut export.left;
-        let password = cell(columns.password);
         let name = plain(cell(columns.title), 120);
         let beyond = row.iter().skip(columns.width).any(|value| !value.trim().is_empty());
         // A comma that was not in quotes: every value after it is in the wrong column, the password too
