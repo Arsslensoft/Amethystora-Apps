@@ -83,6 +83,7 @@ dependencies = [
  "amethystora-notes",
  "amethystora-phone",
  "amethystora-phone-setup",
+ "amethystora-safe-room",
  "amethystora-security",
  "amethystora-shelf",
  "amethystora-trim",
@@ -346,6 +347,29 @@ dependencies = [
  "libc",
  "rqrr",
  "zeroize",
+]
+
+[[package]]
+name = "amethystora-safe-room"
+version = "1.0.0"
+dependencies = [
+ "amethystora-safe-room-service",
+ "amethystora-ui",
+ "amethystora-vault-client",
+ "amethystora-vault-core",
+ "libc",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "amethystora-safe-room-service"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

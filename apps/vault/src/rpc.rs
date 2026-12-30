@@ -23,7 +23,7 @@ const QUICK: Duration = Duration::from_secs(10);
 fn quick(op: &str) -> bool {
     matches!(
         op,
-        "status" | "methods" | "list" | "lock" | "key-types" | "key-public" | "cert-profiles" | "cert-list" | "cert-show" | "cert-chain" | "ca-cert" | "machine" | "password-generate" | "password-reused" | "auth-list" | "codes-list" | "codes-coverage" | "sync-status"
+        "status" | "methods" | "list" | "lock" | "key-types" | "key-public" | "cert-profiles" | "cert-list" | "cert-show" | "cert-chain" | "ca-cert" | "machine" | "password-generate" | "password-reused" | "auth-list" | "codes-list" | "codes-coverage" | "sync-status" | "offer-show" | "offer-drop"
     )
 }
 
@@ -67,6 +67,7 @@ fn problem_words(problem: &str) -> String {
         "bad-password" => t!("That password cannot be used."),
         "expired" => t!("This certificate is past its dates."),
         "root-unopened" => t!("This computer's root certificate can no longer be opened, so nothing can be issued under it. Make a new one with: ame vault root rotate"),
+        "offer-gone" => t!("These logins are gone: they waited ten minutes, or more came from a room since. Close this, and open the vault again if more came."),
         "bad-field" | "missing-field" | "not-in-profile" => t!("Something in the form cannot go in this certificate."),
         _ => t!("That was refused."),
     }

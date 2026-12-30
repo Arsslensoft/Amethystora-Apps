@@ -12,6 +12,7 @@ mod certs;
 pub mod keys;
 mod machine;
 mod moving;
+pub mod offer;
 mod passwords;
 mod reports;
 pub mod work;
@@ -43,6 +44,9 @@ const TABLE: &[(&str, Plug)] = &[
     ("auth-note", authenticator::note),
     ("auth-export", authenticator::export),
     ("import-merge", authenticator::merge),
+    ("offer-show", offer::show),
+    ("offer-take", offer::take),
+    ("offer-drop", offer::drop),
     ("codes-add", backup::add),
     ("codes-list", backup::list),
     ("codes-next", backup::next),

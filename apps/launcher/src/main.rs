@@ -23,6 +23,7 @@ fn main() -> ExitCode {
         "amethystora-trim" => amethystora_trim::main(),
         "amethystora-vault" => amethystora_vault::main(),
         "amethystora-help" => amethystora_help::main(),
+        "amethystora-safe-room" => amethystora_safe_room::main(),
         "amethystora-phone-setup" => amethystora_phone_setup::main(),
         _ => {
             eprintln!("amethystora-apps: started as {name:?}, which is none of the apps; start it as one of /usr/lib/amethystora-*/amethystora-*");

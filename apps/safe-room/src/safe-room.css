@@ -1,0 +1,149 @@
+/* The safe room: the page on the desktop, and the panel inside the room, which is one column 420 px wide beside the browser. The
+   colours are the theme's (palette.rs); the room itself has none applied, and is drawn in the image's own. */
+
+window {
+    --control: color-mix(in oklab, var(--fg) 5%, transparent);
+    --line-strong: color-mix(in oklab, var(--fg) 15%, transparent);
+}
+
+button.btn {
+    min-height: 38px;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--control);
+    color: inherit;
+    font-weight: 600;
+}
+
+button.btn.primary {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+button.btn.room-close,
+button.btn.danger {
+    border-color: transparent;
+    background: var(--destructive);
+    color: var(--on-destructive);
+}
+
+button.btn:disabled {
+    opacity: 0.5;
+}
+
+entry.input {
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--control);
+}
+
+entry.input:focus-within {
+    border-color: var(--accent);
+}
+
+window.room {
+    border-right: 4px solid var(--accent);
+}
+
+.room-mark {
+    padding: 16px 20px;
+    background: color-mix(in oklab, var(--accent) 12%, var(--bg));
+}
+
+.room-mark-picture {
+    font-size: 34px;
+}
+
+.room-stage {
+    padding: 20px;
+}
+
+.room-foot {
+    padding: 14px 20px 20px;
+    border-top: 1px solid var(--border-color);
+}
+
+.room-heading {
+    font-weight: bold;
+    font-size: 15px;
+}
+
+.room-small {
+    font-size: 13px;
+    color: color-mix(in oklab, var(--fg) 78%, transparent);
+}
+
+.room-file {
+    font-weight: 600;
+}
+
+.room-number {
+    min-width: 22px;
+    font-weight: bold;
+    color: var(--accent-text);
+}
+
+.room-card {
+    padding: 14px;
+    border-radius: 12px;
+    background: color-mix(in oklab, var(--fg) 6%, transparent);
+}
+
+.room-picture {
+    font-size: 26px;
+    min-width: 52px;
+    min-height: 52px;
+    padding: 0;
+}
+
+.room-picture:checked {
+    background: color-mix(in oklab, var(--accent) 30%, transparent);
+    outline: 2px solid var(--accent);
+}
+
+.room-words {
+    padding: 14px;
+    border-radius: 12px;
+    font-family: monospace;
+    font-size: 17px;
+    font-weight: bold;
+    background: color-mix(in oklab, var(--fg) 8%, transparent);
+}
+
+.room-warning,
+.room-away {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: color-mix(in oklab, var(--warn) 18%, transparent);
+}
+
+.room-result {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: color-mix(in oklab, var(--fg) 6%, transparent);
+}
+
+.room-result.good {
+    background: color-mix(in oklab, var(--ok) 18%, transparent);
+}
+
+.room-result.bad {
+    background: color-mix(in oklab, var(--bad) 18%, transparent);
+}
+
+.desk {
+    padding: 8px 24px 32px;
+}
+
+.desk-title {
+    font-size: 26px;
+    font-weight: bold;
+}
+
+.room-warnings {
+    padding: 16px 20px 0;
+}

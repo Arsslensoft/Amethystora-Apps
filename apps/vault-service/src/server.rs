@@ -305,7 +305,9 @@ impl Server {
         // unless it lingers, for the one request such an account may make (`Service::request`)
         // (the SSH agent is for a session: a lingering account has nothing open to sign with)
         // (and root, which asks only whether a looked-up name is a lookalike)
-        if !(if agent { self.service.has_session(peer.uid) } else { self.service.serves(peer.uid) || crate::lookalike::may_ask(peer.uid) }) {
+        // (and a safe room's account, on the vault's socket alone, for the one thing it may ask)
+        let room = self.service.is_room(peer.uid);
+        if !(if agent { !room && self.service.has_session(peer.uid) } else { room || self.service.serves(peer.uid) || crate::lookalike::may_ask(peer.uid) }) {
             return;
         }
         if self.clients.values().filter(|client| client.peer.uid == peer.uid).count() >= CLIENTS_PER_ACCOUNT {

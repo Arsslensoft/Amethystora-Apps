@@ -1,0 +1,26 @@
+# The safe room's own service (plans/everybody/PLAN-safe-room.md in Amethystora's plans): what opens the room, holds the screen on it,
+# ends it and clears the memory it used. It runs as root, so it is small, parses only its own short requests, and has no GTK.
+# 13-apps.sh installs both programs in /usr/libexec, and display/room.c, which build-apps.sh compiles, in /usr/lib64/amethystora.
+[package]
+name = "amethystora-safe-room-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "amethystora_safe_room_service"
+path = "src/lib.rs"
+
+[[bin]]
+name = "amethystora-safe-room-service"
+path = "src/main.rs"
+
+[[bin]]
+name = "amethystora-safe-room-clear"
+path = "src/clear.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true
