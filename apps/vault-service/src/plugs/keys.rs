@@ -212,11 +212,11 @@ pub fn export(service: &mut Service, peer: &Rc<Peer>, body: &Value) -> Result<Ne
 /// What the agent was asked with what is open, and which programs each key trusts. Reads no secret and asks nothing, as `list`.
 pub fn ssh_access(service: &mut Service, peer: &Rc<Peer>, _: &Value) -> Result<Next, Refusal> {
     must_be_open(service, peer.uid)?;
-    Ok(Next::Answer(json!({"ok": true, "events": service.accesses(peer.uid), "trust": service.all_trust(peer.uid)})))
+    Ok(Next::Answer(json!({"ok": true, "events": service.accesses(peer.uid, false), "trust": service.all_trust(peer.uid, KIND_KEY)})))
 }
 
-/// `program`: a chain of names, each one `clean` would leave as it is, so that what is stored is what a prompt showed
-fn chain_of(body: &Value) -> Result<Vec<String>, Refusal> {
+/// `program`, for the protected files' trust too (`files.rs`): a chain of names, each one `clean` would leave as it is, so that what is stored is what a prompt showed
+pub(crate) fn chain_of(body: &Value) -> Result<Vec<String>, Refusal> {
     let names = body.get("program").and_then(Value::as_array).ok_or(Refusal::BadRequest)?;
     let chain: Vec<String> = names.iter().map(|name| name.as_str().map(str::to_string)).collect::<Option<_>>().ok_or(Refusal::BadRequest)?;
     let clean = chain.iter().all(|name| crate::peer::clean(name, amethystora_vault_core::store::MOST_LINK) == *name);

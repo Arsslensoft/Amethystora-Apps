@@ -146,7 +146,7 @@ impl Keys {
         body.append(&private);
         body.append(&self.vault.approval_card("key", row));
         if meta["key_kind"] == json!("ssh") {
-            body.append(&trust_card(&self.vault, &row.id, &row.vault));
+            body.append(&super::access::trust_card(&self.vault, super::access::Of::Keys, &row.id, &row.vault));
         }
         body.append(&self.vault.sync_card("key", &row.id, &row.approval, false));
         let (weak, id, title) = (self.me.borrow().clone(), row.id.clone(), row.title.clone());
@@ -328,56 +328,6 @@ impl Keys {
             }
         });
     }
-}
-
-/// The programs an SSH key lets log in without asking (`ssh-access`'s `trust`), each with a way to take it back, which asks nothing.
-/// Programs are trusted from the SSH access page, where what asked is listed.
-fn trust_card(vault: &Rc<Vault>, id: &str, in_vault: &str) -> gtk::Box {
-    let card = widgets::card();
-    card.append(&widgets::h2(&t!("Trusted programs")));
-    card.append(&widgets::p(
-        &t!("These log in to servers with this key without asking you, while the vault is open and your screen is unlocked. A name is only what a program calls itself. Signing commits or messages, and forwarded connections, always ask."),
-        &["soft", "small"],
-    ));
-    let rows = ui::vbox(6, &[]);
-    card.append(&rows);
-    let access_vault = vault.clone();
-    let see = btn(&t!("See what asked"), Some("shield"), &["small"], move || access_vault.go(super::Section::Access));
-    see.set_halign(gtk::Align::Start);
-    card.append(&see);
-    fill_trust(vault, &rows, id.to_string(), in_vault.to_string());
-    card
-}
-
-fn fill_trust(vault: &Rc<Vault>, rows: &gtk::Box, id: String, in_vault: String) {
-    let (vault, rows) = (vault.clone(), rows.clone());
-    vault.clone().spawn(async move |_| {
-        let Ok(answer) = vault.call(json!({"op": "ssh-access"})).await else { return };
-        ui::clear(&rows);
-        let found = answer["trust"].as_array().into_iter().flatten().find(|trust| trust["id"] == json!(id) && trust["vault"] == json!(in_vault)).cloned();
-        let programs = found.map(|trust| trust["programs"].as_array().cloned().unwrap_or_default()).unwrap_or_default();
-        if programs.is_empty() {
-            rows.append(&widgets::p(&t!("None. Every program is asked as the setting above says."), &["soft", "small"]));
-            return;
-        }
-        for program in programs {
-            let line = ui::hbox(8, &[]);
-            let name = widgets::data(&widgets::clean(program["shown"].as_str().unwrap_or("")), &["mono"]);
-            name.set_hexpand(true);
-            line.append(&name);
-            let (here, list, key, held, chain) = (vault.clone(), rows.clone(), id.clone(), in_vault.clone(), program["program"].clone());
-            line.append(&btn(&t!("Remove"), Some("trash"), &["small"], move || {
-                let (vault, rows, id, in_vault, chain) = (here.clone(), list.clone(), key.clone(), held.clone(), chain.clone());
-                glib::spawn_future_local(async move {
-                    match vault.call(json!({"op": "ssh-untrust", "id": id, "vault": in_vault, "program": chain})).await {
-                        Ok(_) => fill_trust(&vault, &rows, id, in_vault),
-                        Err(trouble) => vault.say(&trouble.words()),
-                    }
-                });
-            }));
-            rows.append(&line);
-        }
-    });
 }
 
 fn fallback_types(kind: &str) -> Vec<String> {

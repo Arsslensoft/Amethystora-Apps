@@ -148,8 +148,9 @@ pub enum Request {
     RemoveThis { vault: Option<String> },
     ForgetEverything,
     // Items, whose value the service does not read
-    Put { kind: String, id: Option<String>, name: String, meta: Value, approval: Option<Approval>, value: Value, vault: Option<String> },
-    Get { kind: String, id: String },
+    /// `command` here and in `Get` is whose run a protected file is for, as `ame vault run` says it: the name of the command
+    Put { kind: String, id: Option<String>, name: String, meta: Value, approval: Option<Approval>, value: Value, vault: Option<String>, command: Option<String> },
+    Get { kind: String, id: String, command: Option<String> },
     List { kind: Option<String> },
     Remove { kind: String, id: String },
     SetApproval { kind: String, id: String, approval: Approval },
@@ -171,6 +172,10 @@ fn optional_text(body: &Value, name: &str) -> Result<Option<String>, Refusal> {
 
 fn checked(value: String, shape: fn(&str) -> bool) -> Result<String, Refusal> {
     if shape(&value) { Ok(value) } else { Err(Refusal::BadRequest) }
+}
+
+fn command(body: &Value) -> Result<Option<String>, Refusal> {
+    optional_text(body, "command")?.map(|command| checked(command, |command| !command.is_empty() && command.chars().count() <= crate::store::MOST_LINK)).transpose()
 }
 
 fn vault_id(body: &Value) -> Result<Option<String>, Refusal> {
@@ -274,9 +279,9 @@ pub fn parse(line: &[u8]) -> Result<Request, Refusal> {
             if value.to_string().len() > MAX_DATA {
                 return Err(Refusal::TooLarge);
             }
-            Request::Put { kind, id, name, meta, approval, value, vault: vault_id(&body)? }
+            Request::Put { kind, id, name, meta, approval, value, vault: vault_id(&body)?, command: command(&body)? }
         }
-        "get" => Request::Get { kind: checked(text(&body, "kind")?, valid_kind)?, id: checked(text(&body, "id")?, valid_id)? },
+        "get" => Request::Get { kind: checked(text(&body, "kind")?, valid_kind)?, id: checked(text(&body, "id")?, valid_id)?, command: command(&body)? },
         "list" => Request::List { kind: optional_text(&body, "kind")?.map(|kind| checked(kind, valid_kind)).transpose()? },
         "remove" => Request::Remove { kind: checked(text(&body, "kind")?, valid_kind)?, id: checked(text(&body, "id")?, valid_id)? },
         "set-approval" => Request::SetApproval {

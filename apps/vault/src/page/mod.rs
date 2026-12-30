@@ -54,6 +54,7 @@ pub enum Section {
     Sync,
     Vaults,
     Access,
+    FileAccess,
     Security,
 }
 
@@ -70,12 +71,13 @@ impl Section {
             Section::Sync => "sync",
             Section::Vaults => "vaults",
             Section::Access => "ssh-access",
+            Section::FileAccess => "file-access",
             Section::Security => "security",
         }
     }
 
     fn from_name(name: &str) -> Option<Section> {
-        NAV.iter().map(|(section, _, _)| *section).chain([Section::Vaults, Section::Access, Section::Security]).find(|section| section.name() == name)
+        NAV.iter().map(|(section, _, _)| *section).chain([Section::Vaults, Section::Access, Section::FileAccess, Section::Security]).find(|section| section.name() == name)
     }
 
     fn words(self) -> String {
@@ -89,6 +91,7 @@ impl Section {
             Section::Sync => t!("Sync"),
             Section::Vaults => t!("Your vaults"),
             Section::Access => t!("SSH access"),
+            Section::FileAccess => t!("File access"),
             Section::Security => t!("Security"),
         }
     }
@@ -695,8 +698,8 @@ impl Vault {
             nav.append(&button.button);
             self.nav.borrow_mut().push((section, button, count));
         }
-        // Apart from what the vault holds: the vaults themselves, and what asked for an SSH key
-        for (at, (section, glyph)) in [(Section::Vaults, "vaults"), (Section::Access, "shield"), (Section::Security, "check")].into_iter().enumerate() {
+        // Apart from what the vault holds: the vaults themselves, and what asked for an SSH key or a protected file
+        for (at, (section, glyph)) in [(Section::Vaults, "vaults"), (Section::Access, "shield"), (Section::FileAccess, "folder"), (Section::Security, "check")].into_iter().enumerate() {
             let button = NavButton::new(icon(glyph, 17), &section.words(), 10);
             button.button.update_property(&[gtk::accessible::Property::Label(&section.words())]);
             let weak = self.me.clone();
@@ -853,7 +856,8 @@ impl Vault {
             Section::Protected => protect::Protected::new(&this),
             Section::Sync => sync::SyncPage::new(&this),
             Section::Vaults => vaults::Vaults::new(&this),
-            Section::Access => access::Access::new(&this),
+            Section::Access => access::Access::new(&this, access::Of::Keys),
+            Section::FileAccess => access::Access::new(&this, access::Of::Files),
             Section::Security => security::SecurityPage::new(&this),
         };
         self.main.add_named(&page.widget(), Some(section.name()));
@@ -954,16 +958,33 @@ impl Vault {
 
     /// A choice of how often an item asks, on the words the service keeps. `Never ask` first says what it gives up.
     pub fn approval_card(&self, kind: &'static str, row: &Row) -> gtk::Box {
+        self.asks_card(kind, &row.id, &row.approval)
+    }
+
+    /// `approval_card` of an item that is in no list of rows, a protected file
+    pub fn asks_card(&self, kind: &'static str, id: &str, approval: &str) -> gtk::Box {
         let card = widgets::card();
         card.append(&widgets::h2(&t!("Before each use")));
-        let current = Rc::new(RefCell::new(row.approval.clone()));
-        let id = row.id.clone();
+        let current = Rc::new(RefCell::new(approval.to_string()));
+        let id = id.to_string();
         let weak = self.me.clone();
+        // A sheet is not drawn again with the page behind it, so what was not changed is put back here: it must never say what is not set
+        let own = Rc::new(glib::WeakRef::<gtk::Box>::new());
+        let row = own.clone();
         let choices = [("ask", t!("Ask every time")), ("while-open", t!("While open")), ("never", t!("Never ask"))];
-        let seg = widgets::seg(&choices.iter().map(|(value, words)| (*value, words.clone())).collect::<Vec<_>>(), &row.approval, move |value| {
+        let seg = widgets::seg(&choices.iter().map(|(value, words)| (*value, words.clone())).collect::<Vec<_>>(), approval, move |value| {
             let Some(this) = weak.upgrade() else { return };
+            if *current.borrow() == value {
+                return;
+            }
+            let row = row.clone();
             let (value, id, current) = (value.to_string(), id.clone(), current.clone());
             glib::spawn_future_local(async move {
+                let back = |set: &str| {
+                    if let Some(row) = row.upgrade() {
+                        widgets::seg_back(&row, ["ask", "while-open", "never"].iter().position(|choice| *choice == set).unwrap_or(1));
+                    }
+                };
                 if value == "never" {
                     let sure = this
                         .confirm(
@@ -974,6 +995,8 @@ impl Vault {
                         )
                         .await;
                     if !sure {
+                        let set = current.borrow().clone();
+                        back(&set);
                         this.reload_current();
                         return;
                     }
@@ -985,11 +1008,14 @@ impl Vault {
                     }
                     Err(trouble) => {
                         this.say(&trouble.words());
+                        let set = current.borrow().clone();
+                        back(&set);
                         this.reload_current();
                     }
                 }
             });
         });
+        own.set(Some(&seg));
         card.append(&seg);
         card
     }

@@ -69,6 +69,7 @@ pub mod say {
     pub const SIGN_MESSAGE: &str = "A program calling itself $(program) asks to sign a message for “$(detail)”, not a login, with “$(item)” from Amethystora Vault.";
     pub const SIGN_OTHER: &str = "A program calling itself $(program) asks to sign something that is not a login with “$(item)” from Amethystora Vault.";
     pub const TRUST_PROGRAM: &str = "A program calling itself $(program) asks to let programs calling themselves $(detail) log in to servers with “$(item)” from Amethystora Vault without asking you.";
+    pub const TRUST_FILE: &str = "A program calling itself $(program) asks to let commands calling themselves $(detail) use the protected file “$(item)” from Amethystora Vault without asking you. They get everything in it, and what they change is kept.";
     pub const SIGN_FORWARDED: &str = "A program calling itself $(program), on a connection forwarded from another computer (host key $(detail)), asks to sign with “$(item)” from Amethystora Vault.";
     pub const SYNC_CONNECT: &str = "A program calling itself $(program) asks to connect Amethystora Vault to the server and account “$(item)”. Whatever in the vault syncs is sent to that account, and whoever opens the vault can reach all of it.";
     pub const SYNC_CONNECT_CA: &str = "A program calling itself $(program) asks to connect Amethystora Vault to “$(item)”, trusting the certificate with that fingerprint for this connection. Whatever in the vault syncs is sent to that account, and whoever opens the vault can reach all of it.";

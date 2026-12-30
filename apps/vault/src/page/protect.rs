@@ -3,6 +3,7 @@
 //! the backups, so a key that was protected should be replaced.
 
 use crate::scan;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -10,6 +11,7 @@ use amethystora_ui::adw::prelude::*;
 use amethystora_ui::{gio, glib, gtk, palette, process, t, ui};
 use serde_json::{json, Value};
 
+use super::access::{trust_card, Of};
 use super::{Page, Vault};
 use crate::rpc::Trouble;
 use crate::widgets::{self, btn};
@@ -97,7 +99,9 @@ pub struct Protected {
     agent_button: gtk::Button,
     /// What the list was last drawn from: read again the same, it is left as it is
     drawn: amethystora_ui::keep::Drawn,
-    me: std::cell::RefCell<std::rc::Weak<Protected>>,
+    /// The file whose details File access asked for, shown once the list has been read
+    wanted: RefCell<Option<String>>,
+    me: RefCell<std::rc::Weak<Protected>>,
 }
 
 impl Protected {
@@ -146,7 +150,7 @@ impl Protected {
         agent_card.append(&agent_row);
         page.append(&agent_card);
         let root = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).hexpand(true).vexpand(true).child(&page).build();
-        let this = Rc::new(Protected { vault: vault.clone(), root, rows, agent, agent_button, drawn: Default::default(), me: std::cell::RefCell::new(std::rc::Weak::new()) });
+        let this = Rc::new(Protected { vault: vault.clone(), root, rows, agent, agent_button, drawn: Default::default(), wanted: RefCell::default(), me: RefCell::new(std::rc::Weak::new()) });
         this.me.replace(Rc::downgrade(&this));
         this
     }
@@ -177,15 +181,13 @@ impl Protected {
         ui::clear(&self.rows);
         let home = palette::home();
         for item in protected {
-            let meta = &item["meta"];
             let name = item["name"].as_str().unwrap_or("").to_string();
-            let path = meta["what"].as_str().or(meta["path"].as_str()).unwrap_or(&name).to_string();
-            let what = t!("Used through the vault. Run a tool with it by `ame vault run {name} -- COMMAND`.", name = name.clone());
-            let vault = self.vault.clone();
-            let shown_name = name.clone();
-            let (id, approval) = (item["id"].as_str().unwrap_or("").to_string(), item["approval"].as_str().unwrap_or("while-open").to_string());
-            let details = btn(&t!("Details"), None, &["small"], move || details_sheet(&vault, shown_name.clone(), &id, &approval));
-            self.rows.append(&self.file_row(&path, &what, widgets::chip(&t!("Protected"), "ok"), details));
+            // By its name, as the command takes it: a copy kept from a command that failed has the same path
+            let shown = if name.is_empty() { item["meta"]["path"].as_str().unwrap_or("").to_string() } else { name.clone() };
+            let what = t!("Used through the vault. Run a tool with it by `ame vault run {name} -- COMMAND`.", name = name);
+            let (vault, of) = (self.vault.clone(), item.clone());
+            let details = btn(&t!("Details"), None, &["small"], move || details_of(&vault, &of));
+            self.rows.append(&self.file_row(&shown, &what, widgets::chip(&t!("Protected"), "ok"), details));
         }
         for path in found {
             let shown = tilde(path, &home);
@@ -242,12 +244,19 @@ fn ask_to_protect(vault: &Rc<Vault>, path: PathBuf) {
     });
 }
 
-fn details_sheet(vault: &Rc<Vault>, name: String, id: &str, approval: &str) {
+fn details_of(vault: &Rc<Vault>, item: &Value) {
+    let field = |name: &str| item[name].as_str().unwrap_or("").to_string();
+    details_sheet(vault, field("name"), &field("id"), &field("vault"), item["approval"].as_str().unwrap_or("while-open"));
+}
+
+fn details_sheet(vault: &Rc<Vault>, name: String, id: &str, in_vault: &str, approval: &str) {
     let sheet = widgets::sheet(&name, 520);
     sheet.body.append(&vault.sync_card("protected", id, approval, false));
     sheet.body.append(&widgets::p(&t!("Sealed in the vault. A tool reaches it through the command below, after you approve, and it is sealed again when the command ends."), &[]));
     sheet.body.append(&widgets::code(&format!("ame vault run {name} -- COMMAND"), &["small"]));
     sheet.body.append(&widgets::p(&t!("While that command runs, other programs of yours can reach what it holds. It is safe at rest and while nothing uses it."), &["soft", "small"]));
+    sheet.body.append(&vault.asks_card("protected", id, approval));
+    sheet.body.append(&trust_card(vault, Of::Files, id, in_vault));
     let target = name.clone();
     let back_vault = vault.clone();
     let back = btn(&t!("Give it back"), None, &["danger"], move || back_vault.in_terminal(&["ame", "vault", "unprotect", &target]));
@@ -276,8 +285,17 @@ impl Page for Protected {
             let found = gio::spawn_blocking(move || found_files(&home)).await.unwrap_or_default();
             let Some(page) = weak.upgrade() else { return };
             page.draw(&listed, &found);
+            let wanted = page.wanted.take();
+            if let Some(item) = listed.iter().find(|item| wanted.is_some() && item["id"].as_str() == wanted.as_deref()) {
+                details_of(&page.vault, item);
+            }
             page.draw_agent().await;
         });
+    }
+
+    fn select(&self, id: &str) {
+        self.wanted.replace(Some(id.to_string()));
+        self.reload();
     }
 }
 

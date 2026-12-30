@@ -2778,3 +2778,128 @@ fn a_trusted_program_logs_in_unasked_and_nothing_else_does() {
     assert_eq!(running.ask(json!({"op": "lock"}))["ok"], json!(true));
     assert_eq!(why(&running.ask(json!({"op": "ssh-access"}))), "closed");
 }
+
+/// The File access page's record, and a command trusted with a protected file: `ame vault run` of it goes through unasked, on a file set to
+/// ask every time, and nothing else does
+#[test]
+fn a_trusted_command_gets_its_file_unasked_and_nothing_else_does() {
+    use amethystora_vault_service::outside::say;
+    let person = Person::new("cli-file-trust");
+    let running = &person.running;
+    for name in [".aws/credentials", ".npmrc"] {
+        person.put(name, "secret");
+        assert_eq!(person.says(&["protect", person.at(name).to_str().unwrap()]).0, 0);
+    }
+    let items = running.ask(json!({"op": "list", "kind": "protected"}))["items"].as_array().unwrap().clone();
+    let id_of = |name: &str| items.iter().find(|item| item["name"].as_str().unwrap().ends_with(name)).unwrap()["id"].as_str().unwrap().to_string();
+    let name_of = |id: &str| items.iter().find(|item| item["id"] == json!(id)).unwrap()["name"].as_str().unwrap().to_string();
+    let (id, other) = (id_of("credentials"), id_of(".npmrc"));
+    for id in [&id, &other] {
+        assert_eq!(running.ask(json!({"op": "set-approval", "kind": "protected", "id": id, "approval": "ask"}))["ok"], json!(true));
+    }
+    let name = name_of(&id);
+    let event = || running.ask(json!({"op": "file-access"}))["events"][0].clone();
+    let get = |id: &str, command: Option<&str>| {
+        let mut request = json!({"op": "get", "kind": "protected", "id": id});
+        if let Some(command) = command {
+            request["command"] = json!(command);
+        }
+        running.ask(request)
+    };
+
+    // A run by the command line itself: it says which command, and the prompt says the same
+    let before = asked(running);
+    let (code, _, err) = person.says(&["run", &name, "--", "/usr/bin/true"]);
+    // 16 is a system that gives a command no namespace of its own, after the yes
+    assert!(code == 0 || code == 16, "{code} {err}");
+    assert_eq!(asked(running), before + 1);
+    let first = event();
+    assert_eq!((first["purpose"].clone(), first["how"].clone(), first["outcome"].clone()), (json!("run"), json!("asked"), json!("allowed")), "{first}");
+    assert_eq!((first["program"][0].clone(), first["key"].clone(), first["id"].clone()), (json!("true"), json!(name), json!(id)));
+    assert_eq!((first["trustable"].clone(), first["trusted"].clone()), (json!(true), json!(false)));
+    assert_eq!(last_ask(running).message, say::USE_ITEM);
+    assert_eq!(last_ask(running).program, Some(first["shown"].as_str().unwrap().to_string()));
+    // What the agent was asked is another page's
+    assert_eq!(running.ask(json!({"op": "ssh-access"}))["events"], json!([]));
+
+    // A no is kept as one
+    running.outside.said.lock().unwrap().refuse = true;
+    assert_eq!(why(&get(&id, Some("true"))), "refused");
+    running.outside.said.lock().unwrap().refuse = false;
+    assert_eq!(event()["outcome"], json!("refused"));
+
+    // Trusting always asks, names the command, and says it once
+    let before = asked(running);
+    let trust = json!({"op": "file-trust", "id": id, "program": ["true"]});
+    assert_eq!(running.ask(trust.clone())["ok"], json!(true));
+    assert_eq!(asked(running), before + 1);
+    assert_eq!((last_ask(running).message, last_ask(running).item, last_ask(running).detail), (say::TRUST_FILE, name.clone(), "true".to_string()));
+    assert_eq!(running.ask(trust.clone())["ok"], json!(true));
+    assert_eq!(asked(running), before + 1);
+    let access = running.ask(json!({"op": "file-access"}));
+    assert_eq!((access["trust"][0]["id"].clone(), access["trust"][0]["programs"][0]["program"].clone()), (json!(id), json!(["true"])));
+    assert_eq!(running.ask(json!({"op": "ssh-access"}))["trust"], json!([]));
+
+    // Its runs now go through unasked
+    let before = asked(running);
+    let code = person.says(&["run", &name, "--", "true"]).0;
+    assert!(code == 0 || code == 16, "{code}");
+    assert_eq!(get(&id, Some("true"))["ok"], json!(true));
+    assert_eq!(asked(running), before);
+    assert_eq!((event()["how"].clone(), event()["outcome"].clone(), event()["trusted"].clone()), (json!("trusted"), json!("allowed"), json!(true)));
+    // What it leaves in the file goes back unasked too, into that file as it is and no other way
+    let path = items.iter().find(|item| item["id"] == json!(id)).unwrap()["meta"]["path"].clone();
+    let value = get(&id, Some("true"))["value"].clone();
+    let save = |change: &dyn Fn(&mut Value)| {
+        let mut request = json!({"op": "put", "kind": "protected", "id": id, "name": name, "meta": {"path": path, "what": "file", "size": 6, "files": 1}, "value": value, "command": "true"});
+        change(&mut request);
+        let before = asked(running);
+        assert_eq!(running.ask(request)["ok"], json!(true));
+        asked(running) - before
+    };
+    assert_eq!(save(&|_| ()), 0);
+    assert_eq!((event()["purpose"].clone(), event()["how"].clone(), event()["trustable"].clone()), (json!("save"), json!("trusted"), json!(false)));
+    assert_eq!(save(&|request| request["command"] = json!("cat")), 1);
+    assert_eq!(save(&|request| request["meta"]["path"] = json!(".config/elsewhere")), 1);
+    assert_eq!(save(&|_| ()), 1, "its path is another now: back to the one it had is a change too");
+    assert_eq!(save(&|request| request["approval"] = json!("never")), 1);
+    assert_eq!(running.ask(json!({"op": "set-approval", "kind": "protected", "id": id, "approval": "ask"}))["ok"], json!(true));
+    assert_eq!(save(&|request| { request.as_object_mut().unwrap().remove("command"); }), 1);
+    let before = asked(running);
+    // Never while the screen is locked
+    running.outside.said.lock().unwrap().locked = true;
+    assert_eq!(why(&get(&id, Some("true"))), "closed");
+    running.outside.said.lock().unwrap().locked = false;
+    assert_eq!(event()["outcome"], json!("refused"));
+
+    // Another command, another file, and a read outside a run each ask, the last with nothing to allow
+    assert_eq!(get(&id, Some("cat"))["ok"], json!(true));
+    assert_eq!(asked(running), before + 1);
+    assert_eq!(get(&other, Some("true"))["ok"], json!(true));
+    assert_eq!(asked(running), before + 2);
+    assert_eq!(get(&id, None)["ok"], json!(true));
+    assert_eq!(asked(running), before + 3);
+    assert_eq!((event()["purpose"].clone(), event()["trustable"].clone()), (json!("read"), json!(false)));
+    // A shell says nothing of what runs: it is not offered, nor taken
+    assert_eq!(get(&id, Some("bash"))["ok"], json!(true));
+    assert_eq!(event()["trustable"], json!(false));
+    assert_eq!(why(&running.ask(json!({"op": "file-trust", "id": id, "program": ["bash"]}))), "bad-request");
+    assert_eq!(why(&running.ask(json!({"op": "file-trust", "id": id, "program": []}))), "bad-request");
+    // Nor is a file trusted by the agent's way, nor a command's name that is no name
+    assert_eq!(why(&running.ask(json!({"op": "ssh-trust", "id": id, "program": ["true"]}))), "refused");
+    assert_eq!(why(&get(&id, Some(""))), "bad-request");
+
+    // Taken away, it asks again, and taking away asks nothing
+    let before = asked(running);
+    assert_eq!(running.ask(json!({"op": "file-untrust", "id": id, "program": ["true"]}))["ok"], json!(true));
+    assert_eq!(asked(running), before);
+    assert_eq!(get(&id, Some("true"))["ok"], json!(true));
+    assert_eq!(asked(running), before + 1);
+
+    // Removing the file takes its trust with it, and closing forgets the record
+    assert_eq!(running.ask(trust)["ok"], json!(true));
+    assert_eq!(running.ask(json!({"op": "remove", "kind": "protected", "id": id}))["ok"], json!(true));
+    assert_eq!(running.ask(json!({"op": "file-access"}))["trust"], json!([]));
+    assert_eq!(running.ask(json!({"op": "lock"}))["ok"], json!(true));
+    assert_eq!(why(&running.ask(json!({"op": "file-access"}))), "closed");
+}

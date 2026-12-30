@@ -70,11 +70,16 @@ impl Peer {
     /// The program and what started it, nearest first: up to `MOST_CHAIN` names, through the parents that are the same account's,
     /// and never `systemd` or what has no parent. As much a program's own word as `program`, and as easily said by another: what
     /// the SSH agent shows in a prompt and on the Vault's SSH access page, and the only thing a key's trusted programs are
-    /// matched against (`ssh.rs`).
+    /// matched against (`ssh.rs`), and a protected file's (`plugs/files.rs`).
     pub fn lineage(&self) -> Vec<String> {
+        self.names(MOST_CHAIN)
+    }
+
+    /// `lineage`, with up to `most` names
+    pub fn names(&self, most: usize) -> Vec<String> {
         let mut chain = vec![self.program()];
         let mut pid = self.pid;
-        while chain.len() < MOST_CHAIN {
+        while chain.len() < most {
             let Some(parent) = parent_of(pid) else { break };
             if parent <= 1 || owner_of(parent) != Some(self.uid) {
                 break;
