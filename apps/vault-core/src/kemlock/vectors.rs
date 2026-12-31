@@ -1,4 +1,4 @@
-//! Kemlock's CC0 test vectors (`tests/kemlock-vectors`, commit 05a71bbf of Kemlock-Server's `test-vectors/`), and the
+//! Kemlock's CC0 test vectors (`tests/kemlock-vectors`, copied from Kemlock-Server's `test-vectors/`: see its README), and the
 //! refusals the formats ask for. Each vector file is read whole: every case is held to, and every "must be refused" one.
 
 use serde_json::Value;
@@ -6,13 +6,13 @@ use serde_json::Value;
 use super::bundle::{Bundle, fingerprint_groups, fingerprint_text};
 use super::conv::{Owner, Uuid, b64_decode, b64_encode, item_uuid, legacy_item_uuid, legacy_space_uuid, lp};
 use super::item::{Kem1Body, Kem1Item, WireItem, item_aad, wrap_aad};
-use super::keys::{Child, PrivateKeys, child_key, password_wrap_key, root_wrap_aad, unwrap_root_key, user_key, wrap_root_key_with_nonce};
+use super::keys::{Child, PrivateKeys, auth_secret, child_key, password_wrap_key, root_wrap_aad, unwrap_root_key, user_key, wrap_root_key_with_nonce};
 use super::kx1::{Kx1PrivateKey, Kx1PublicKey};
 use super::manifest::{Entry, Manifest};
 use super::master::{DEFAULT_PARAMS, KdfParams, master_key};
 use super::sealedbox::{self, CONTEXT_DEVICE_APPROVAL, device_approval_aad};
 use super::sig1::{Sig1PrivateKey, Sig1PublicKey};
-use super::{Error, Key, RootKey, aead, kma1, opaque, phrase};
+use super::{Error, Key, RootKey, Secret, SecretKey, aead, kma1, opaque, phrase};
 
 fn load(text: &str) -> Value {
     serde_json::from_str(text).expect("a vector file is JSON")
@@ -116,25 +116,25 @@ fn password_wrap() {
         let root = RootKey::from_slice(&bytes(&case["root_key"])).unwrap();
         let account = uuid(&case["account_id"]);
         let version = case["key_version"].as_u64().unwrap() as u32;
-        let wrap = password_wrap_key(&master, &export);
+        let wrap = password_wrap_key(&master, None, &export);
         assert_eq!(wrap, key(&case["wrap_key"]));
-        assert_eq!(root_wrap_aad(&account, version), bytes(&case["aad"]));
+        assert_eq!(root_wrap_aad(&account, version, None), bytes(&case["aad"]));
         let wrapped = bytes(&case["wrapped"]);
-        assert_eq!(unwrap_root_key(&wrapped, &wrap, &account, version).unwrap(), root);
+        assert_eq!(unwrap_root_key(&wrapped, &wrap, &account, version, None).unwrap(), root);
         // Made again with the nonce the vector carries, it is the same bytes
-        assert_eq!(wrap_root_key_with_nonce(&root, &wrap, &nonce_of(&wrapped), &account, version), wrapped);
+        assert_eq!(wrap_root_key_with_nonce(&root, &wrap, &nonce_of(&wrapped), &account, version, None), wrapped);
         // Neither the master key nor the export key alone opens it, and no other account, version, byte or length does
-        let master_alone = password_wrap_key(&master, &[0u8; 64]);
-        assert_eq!(unwrap_root_key(&wrapped, &master_alone, &account, version), Err(Error::Unopened));
-        let export_alone = password_wrap_key(&Key::new([0u8; 32]), &export);
-        assert_eq!(unwrap_root_key(&wrapped, &export_alone, &account, version), Err(Error::Unopened));
-        assert_eq!(unwrap_root_key(&wrapped, &wrap, &Uuid([9; 16]), version), Err(Error::Unopened));
-        assert_eq!(unwrap_root_key(&wrapped, &wrap, &account, version + 1), Err(Error::Unopened));
+        let master_alone = password_wrap_key(&master, None, &[0u8; 64]);
+        assert_eq!(unwrap_root_key(&wrapped, &master_alone, &account, version, None), Err(Error::Unopened));
+        let export_alone = password_wrap_key(&Key::new([0u8; 32]), None, &export);
+        assert_eq!(unwrap_root_key(&wrapped, &export_alone, &account, version, None), Err(Error::Unopened));
+        assert_eq!(unwrap_root_key(&wrapped, &wrap, &Uuid([9; 16]), version, None), Err(Error::Unopened));
+        assert_eq!(unwrap_root_key(&wrapped, &wrap, &account, version + 1, None), Err(Error::Unopened));
         for at in [0, 12, 40, wrapped.len() - 1] {
-            assert_eq!(unwrap_root_key(&flipped(&wrapped, at), &wrap, &account, version), Err(Error::Unopened));
+            assert_eq!(unwrap_root_key(&flipped(&wrapped, at), &wrap, &account, version, None), Err(Error::Unopened));
         }
-        assert!(matches!(unwrap_root_key(&wrapped[..91], &wrap, &account, version), Err(Error::Malformed(_))));
-        assert!(matches!(unwrap_root_key(&[wrapped.clone(), vec![0]].concat(), &wrap, &account, version), Err(Error::Malformed(_))));
+        assert!(matches!(unwrap_root_key(&wrapped[..91], &wrap, &account, version, None), Err(Error::Malformed(_))));
+        assert!(matches!(unwrap_root_key(&[wrapped.clone(), vec![0]].concat(), &wrap, &account, version, None), Err(Error::Malformed(_))));
     }
 }
 
@@ -167,6 +167,97 @@ fn sealed_private_keys() {
     let account = Uuid::random_v4();
     let again = PrivateKeys::open(&fresh.seal(&user, &account, 3), &user, &account, 3).unwrap();
     assert_eq!(again.kx1.as_bytes(), fresh.kx1.as_bytes());
+}
+
+// --- the Secret Key: its text, what is derived from it --------------------------------------------------------------------
+
+/// The key a vector lists as hex, of the kind its length says
+fn secret_key_of(v: &Value) -> SecretKey {
+    let raw = bytes(v);
+    match raw.len() {
+        16 => SecretKey::V1(Secret::from_slice(&raw).expect("16 bytes")),
+        _ => SecretKey::V2(Secret::from_slice(&raw).expect("32 bytes")),
+    }
+}
+
+#[test]
+fn secret_key_text() {
+    for text in [include_str!("../../tests/kemlock-vectors/sk1.json"), include_str!("../../tests/kemlock-vectors/sk2.json")] {
+        let file = load(text);
+        for case in cases(&file) {
+            let expected = secret_key_of(&case["secret_key"]);
+            let formatted = case["formatted"].as_str().unwrap();
+            assert_eq!(SecretKey::parse(formatted).unwrap(), expected, "{}", case["name"]);
+            assert_eq!(SecretKey::parse(case["canonical_variant"].as_str().unwrap()).unwrap(), expected);
+            assert_eq!(expected.to_text().as_str(), formatted);
+            assert!(matches!(SecretKey::parse(case["checksum_typo"].as_str().unwrap()), Err(Error::Malformed(_))));
+        }
+    }
+}
+
+#[test]
+fn secret_key_wraps() {
+    for text in [include_str!("../../tests/kemlock-vectors/2skd-wrap.json"), include_str!("../../tests/kemlock-vectors/2skd-wrap-v3.json")] {
+        let file = load(text);
+        for case in cases(&file) {
+            let password_key = key(&case["password_key"]);
+            let secret = secret_key_of(&case["secret_key"]);
+            let export: [u8; 64] = bytes(&case["export_key"]).try_into().unwrap();
+            let root = RootKey::from_slice(&bytes(&case["root_key"])).unwrap();
+            let account = uuid(&case["account_id"]);
+            let version = case["key_version"].as_u64().unwrap() as u32;
+            assert_eq!(auth_secret(&password_key, Some(&secret), &bytes(&case["salt"])), key(&case["auth_secret"]), "{}", case["name"]);
+            let wrap = password_wrap_key(&password_key, Some(&secret), &export);
+            assert_eq!(wrap, key(&case["wrap_key"]));
+            assert_eq!(root_wrap_aad(&account, version, Some(&secret)), bytes(&case["aad"]));
+            let wrapped = bytes(&case["wrapped"]);
+            assert_eq!(unwrap_root_key(&wrapped, &wrap, &account, version, Some(&secret)).unwrap(), root);
+            assert_eq!(wrap_root_key_with_nonce(&root, &wrap, &nonce_of(&wrapped), &account, version, Some(&secret)), wrapped);
+            // The password alone, and the label of an account with no Secret Key, open nothing
+            let alone = password_wrap_key(&password_key, None, &export);
+            assert_eq!(unwrap_root_key(&wrapped, &alone, &account, version, Some(&secret)), Err(Error::Unopened));
+            assert_eq!(unwrap_root_key(&wrapped, &wrap, &account, version, None), Err(Error::Unopened));
+        }
+    }
+    // With none, the OPAQUE password is the password key, whatever the salt
+    let password_key = Key::random();
+    assert_eq!(auth_secret(&password_key, None, &[1; 16]), password_key);
+}
+
+/// A whole `opaque1` exchange over the auth secret of an `sk1` account, then its wrap
+#[test]
+fn secret_key_opaque() {
+    let file = load(include_str!("../../tests/kemlock-vectors/2skd-opaque.json"));
+    for case in cases(&file) {
+        assert_eq!(bytes(&case["context"]), opaque::CONTEXT);
+        let password_key = key(&case["password_key"]);
+        let secret = SecretKey::parse(case["secret_key_formatted"].as_str().unwrap()).unwrap();
+        assert_eq!(secret, secret_key_of(&case["secret_key"]));
+        let auth = auth_secret(&password_key, Some(&secret), &bytes(&case["salt"]));
+        assert_eq!(auth, key(&case["auth_secret"]));
+        let r = &case["random_inputs"];
+        let registration = &case["registration"];
+        let login = &case["login"];
+        let (state, request) = opaque::registration_start_with(&mut Script::new(&[&bytes(&r["blind_registration"]), &ZEROS]), &auth).unwrap();
+        assert_eq!(request, bytes(&registration["request"]));
+        let registered = opaque::registration_finish_with(&mut Script::new(&[&bytes(&r["envelope_nonce"])]), state, &auth, &bytes(&registration["response"])).unwrap();
+        assert_eq!(registered.upload, bytes(&registration["upload"]));
+        let (state, ke1) = opaque::login_start_with(
+            &mut Script::new(&[&bytes(&r["blind_login"]), &ZEROS, &bytes(&r["client_keyshare_seed"]), &bytes(&r["client_nonce"])]),
+            &auth,
+        )
+        .unwrap();
+        assert_eq!(ke1, bytes(&login["ke1"]));
+        let done = opaque::login_finish_with(&mut Script::new(&[]), state, &auth, &bytes(&login["ke2"])).unwrap();
+        assert_eq!(done.ke3, bytes(&login["ke3"]));
+        assert_eq!(done.export_key.as_bytes()[..], bytes(&login["export_key"])[..]);
+        assert_eq!(done.session_key.as_bytes()[..], bytes(&login["session_key"])[..]);
+        let wrap = password_wrap_key(&password_key, Some(&secret), done.export_key.as_bytes());
+        let account = uuid(&case["account_id"]);
+        let version = case["key_version"].as_u64().unwrap() as u32;
+        let root = unwrap_root_key(&bytes(&case["wrapped_root"]), &wrap, &account, version, Some(&secret)).unwrap();
+        assert_eq!(root.as_bytes()[..], bytes(&case["root_key"])[..]);
+    }
 }
 
 // --- kx1 and the sealed box -----------------------------------------------------------------------------------------------
@@ -928,8 +1019,8 @@ fn opaque_against_a_server() {
     assert_eq!(done.export_key.as_bytes(), registered.export_key.as_bytes());
 
     // The export key and the master key together make the wrap key of the root key
-    let wrap = password_wrap_key(&master, done.export_key.as_bytes());
-    assert_eq!(wrap, password_wrap_key(&master, registered.export_key.as_bytes()));
+    let wrap = password_wrap_key(&master, None, done.export_key.as_bytes());
+    assert_eq!(wrap, password_wrap_key(&master, None, registered.export_key.as_bytes()));
 
     // The wrong password does not log in; nor does a server that answers under another context
     let wrong = Key::random();
@@ -1077,10 +1168,10 @@ fn decoders_never_panic_on_damaged_input() {
     for input in mutations(&sealed, &mut noise) {
         let _ = PrivateKeys::open(&input, &user, &account, 1);
     }
-    let wrap = password_wrap_key(&user, &[2; 64]);
-    let wrapped = super::keys::wrap_root_key(&RootKey::random(), &wrap, &account, 1);
+    let wrap = password_wrap_key(&user, None, &[2; 64]);
+    let wrapped = super::keys::wrap_root_key(&RootKey::random(), &wrap, &account, 1, None);
     for input in mutations(&wrapped, &mut noise) {
-        let _ = unwrap_root_key(&input, &wrap, &account, 1);
+        let _ = unwrap_root_key(&input, &wrap, &account, 1, None);
     }
     let boxed = sealedbox::seal(&private.kx1.public_key(), "c", b"a", &[7; 64]).unwrap();
     for input in mutations(&boxed, &mut noise) {

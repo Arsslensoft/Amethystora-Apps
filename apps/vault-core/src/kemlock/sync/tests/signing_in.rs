@@ -4,8 +4,10 @@
 use serde_json::Value;
 
 use super::common::*;
-use crate::kemlock::conv::b64_decode;
+use crate::kemlock::conv::{b64_decode, b64_encode};
 use crate::kemlock::master::{self, Confirm, DEFAULT_PARAMS, KdfParams};
+use crate::kemlock::sync::state::KemlockState;
+use crate::kemlock::{Secret, SecretKey};
 use crate::kemlock::sync::dpop::DpopKey;
 use crate::kemlock::sync::fake::{Attack, BASE, EMAIL_CODE, FakeKemlock, RECOVERY_CODE, TOTP_CODE};
 use crate::kemlock::sync::signin::{self, Attempt, Step, confirm_token, finish_email};
@@ -86,6 +88,101 @@ fn a_wrong_password_is_not_told_from_a_server_that_is_not_the_one_set_up() {
     // An email the server does not know is answered the same way
     let attempted = sign(&mut fake, "nobody@example.test", PASSWORD, &DpopKey::generate(), |_| {});
     assert_eq!(attempted.err(), Some(Problem::Kemlock(word::WRONG_PASSWORD_OR_SERVER)));
+}
+
+// --- The Secret Key -------------------------------------------------------------------------------------------------------------
+
+fn keys_of_both_kinds() -> [SecretKey; 2] {
+    [SecretKey::V1(Secret::random()), SecretKey::V2(Secret::random())]
+}
+
+fn keyed(secret: &SecretKey) -> FakeKemlock {
+    let mut fake = FakeKemlock::new(BASE);
+    fake.make_account_keyed(EMAIL, PASSWORD, secret);
+    fake
+}
+
+fn with_key(secret: &SecretKey) -> impl FnOnce(&mut Tweak) {
+    let secret = secret.clone();
+    move |t| t.secret_key = Some(secret)
+}
+
+/// Every way a key could be written: its text, its bytes in hex and in base64
+fn forms_of(secret: &SecretKey) -> [String; 3] {
+    [secret.to_text().to_string(), crate::seal::hex(secret.as_bytes()), b64_encode(secret.as_bytes())]
+}
+
+#[test]
+fn an_account_of_each_kind_signs_in_and_opens_its_keys() {
+    // None: the account every test here signs in to. Then one of each kind of Secret Key
+    let done = connected(sign(&mut server(), EMAIL, PASSWORD, &DpopKey::generate(), |_| {}));
+    assert!(done.state.secret_key.is_none());
+    for secret in keys_of_both_kinds() {
+        let mut fake = keyed(&secret);
+        let done = connected(sign(&mut fake, EMAIL, PASSWORD, &DpopKey::generate(), with_key(&secret)));
+        assert_eq!(done.root.as_bytes(), fake.account(EMAIL).root.as_ref().unwrap().as_bytes());
+        assert_eq!(done.state.secret_key.as_ref(), Some(&secret));
+        // Nothing of it, or of the password, ever left
+        let sent = everything_sent(&fake);
+        assert!(!sent.contains(PASSWORD));
+        for form in forms_of(&secret) {
+            assert!(!sent.contains(&form));
+        }
+    }
+}
+
+#[test]
+fn a_secret_key_that_is_missing_wrong_or_not_the_accounts_does_not_sign_in() {
+    let refused = Some(Problem::Kemlock(word::WRONG_PASSWORD_OR_SERVER));
+    for secret in keys_of_both_kinds() {
+        let mut fake = keyed(&secret);
+        assert_eq!(sign(&mut fake, EMAIL, PASSWORD, &DpopKey::generate(), |_| {}).err(), refused);
+        for other in keys_of_both_kinds() {
+            let attempted = sign(&mut fake, EMAIL, PASSWORD, &DpopKey::generate(), with_key(&other));
+            assert_eq!(attempted.err(), refused);
+            // The problem says which kind of mistake and nothing of the key
+            let said = format!("{:?}", sign(&mut fake, EMAIL, PASSWORD, &DpopKey::generate(), with_key(&other)).err());
+            assert!(forms_of(&other).iter().all(|form| !said.contains(form)), "{said}");
+        }
+    }
+    // A key given for an account that has none
+    let attempted = sign(&mut server(), EMAIL, PASSWORD, &DpopKey::generate(), with_key(&keys_of_both_kinds()[1]));
+    assert_eq!(attempted.err(), refused);
+}
+
+#[test]
+fn a_second_step_that_was_started_keeps_the_secret_key() {
+    let secret = SecretKey::V2(Secret::random());
+    let mut fake = keyed(&secret);
+    fake.require_email_code(EMAIL, EMAIL_CODE);
+    let key = secret.clone();
+    let Ok(Step::EmailSent(pending)) = sign(&mut fake, EMAIL, PASSWORD, &DpopKey::generate(), move |t| {
+        t.secret_key = Some(key);
+        t.send_email = true;
+    }) else {
+        panic!("an email was to be sent")
+    };
+    assert_eq!(pending.secret_key.as_ref(), Some(&secret));
+    let address = fake.server();
+    let Ok(Step::Connected(done)) = finish_email(&mut fake, &address, *pending, EMAIL_CODE) else { panic!("not connected") };
+    assert_eq!(done.root.as_bytes(), fake.account(EMAIL).root.as_ref().unwrap().as_bytes());
+    assert_eq!(done.state.secret_key.as_ref(), Some(&secret));
+}
+
+#[test]
+fn the_connection_keeps_the_secret_key_and_an_older_one_still_reads() {
+    for secret in keys_of_both_kinds() {
+        let state = KemlockState { secret_key: Some(secret.clone()), ..KemlockState::default() };
+        let stored = serde_json::to_value(&state).unwrap();
+        assert_eq!(stored["secret_key"], Value::from(secret.to_text().as_str()));
+        let back: KemlockState = serde_json::from_value(stored).unwrap();
+        assert_eq!(back.secret_key, Some(secret));
+    }
+    // What a connection made before the Secret Key holds: no such field
+    let mut stored = serde_json::to_value(KemlockState::default()).unwrap();
+    stored.as_object_mut().unwrap().remove("secret_key");
+    let back: KemlockState = serde_json::from_value(stored).unwrap();
+    assert!(back.secret_key.is_none());
 }
 
 // --- Second steps ---------------------------------------------------------------------------------------------------------------
@@ -253,7 +350,7 @@ fn the_real_argon2id_signs_in_too() {
     let address = fake.server();
     let key = DpopKey::generate();
     let real = |password: &str, salt: &[u8], params: &KdfParams| master::master_key(password, salt, params).map_err(|_| Problem::BadResponse);
-    let attempt = Attempt { server: &address, email: EMAIL, password: PASSWORD, confirmed: None, second: None, start: None, pinned: None, device_id: None, dpop: &key };
+    let attempt = Attempt { server: &address, email: EMAIL, password: PASSWORD, secret_key: None, confirmed: None, second: None, start: None, pinned: None, device_id: None, dpop: &key };
     let done = match signin::sign_in(&mut fake, &attempt, &real) {
         Ok(Step::Connected(done)) => done,
         _ => panic!("not connected"),

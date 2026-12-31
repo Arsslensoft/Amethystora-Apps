@@ -7,6 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 
 use amethystora_vault_client::{exchange, MAX_LINE};
+use amethystora_vault_core::kemlock::SecretKey;
 use amethystora_vault_core::kemlock::sync::second;
 use amethystora_vault_core::protocol::encode;
 use serde_json::{json, Value};
@@ -429,6 +430,21 @@ fn move_in(args: &Args) -> Result<(), u8> {
     sign_in(args, true)
 }
 
+/// The Secret Key as it was typed, once it reads as one; none for an empty line. A mistyped one is said and asked again here, before
+/// anything is asked of the service.
+fn typed_secret_key(args: &Args) -> Option<zeroize::Zeroizing<String>> {
+    loop {
+        let typed = read_secret(&said(args, "say-sync-secret-key", "Secret Key, if your account has one. It's in your Recovery Kit or in Klavidor on another device: ", &[]))?;
+        if typed.trim().is_empty() {
+            return None;
+        }
+        if SecretKey::parse(&typed).is_ok() {
+            return Some(typed);
+        }
+        eprintln!("{}", said(args, "say-problem-secret-key-invalid", "That is not a Secret Key. Check it against your Recovery Kit and type it again.", &[]));
+    }
+}
+
 /// What the person is asked and what is sent are the same for a connection and for a move: the address, the email, the master password, and then
 /// whatever the server wants before it goes on (a certificate to trust, a confirmation of the key's cost, a second step, and, for a move, a new
 /// device's code). Only the op, the second steps that are offered and what is said at the end differ.
@@ -451,6 +467,14 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
     request["email"] = json!(email);
     let password = read_secret(&said(args, "say-sync-password", "Master password (it opens the account's key here and is not kept): ", &[])).ok_or(1u8)?;
     request["secret"] = json!(encode(password.as_bytes()));
+    // Some Kemlock accounts have one, and the server does not say which. Asked of a person at a terminal only, so that what is
+    // piped in (email, password, codes) is read as before
+    if !moving
+        && std::io::stdin().is_terminal()
+        && let Some(secret_key) = typed_secret_key(args)
+    {
+        request["secret_key"] = json!(encode(secret_key.as_bytes()));
+    }
     // Only now: what was typed above took longer than the service keeps a quiet connection
     let mut talk = Talk::open()?;
     let mut step = 0;
@@ -557,6 +581,9 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
             },
             _ => {
                 eprintln!("{}", problem_text(args, &answer));
+                if answer["with_secret_key"] == json!(true) {
+                    eprintln!("{}", said(args, "say-sync-secret-key-refused", "The Secret Key may be the wrong one, or may have been replaced on another device.", &[]));
+                }
                 return Err(refusal_code(&answer));
             }
         }

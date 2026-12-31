@@ -175,7 +175,7 @@ fn register_kemlock(net: &mut Net, server: &Server, email: &str, password: &str)
     let bundle = Bundle { account_id: id, key_version: 1, kx1: private.kx1.public_key(), sig1: private.sig1.public_key() };
     let signature = bundle.sign(&private.sig1).unwrap();
     let sealed = private.seal(&user_key(&root), &id, 1);
-    let wrapped = wrap_root_key(&root, &password_wrap_key(&master, registered.export_key.as_bytes()), &id, 1);
+    let wrapped = wrap_root_key(&root, &password_wrap_key(&master, None, registered.export_key.as_bytes()), &id, 1, None);
     let body = json!({
         "email": email,
         "userId": id.to_string(),
@@ -208,6 +208,7 @@ fn sign_in(net: &mut Net, server: &Server, email: &str, password: &str, settings
         server,
         email,
         password,
+        secret_key: None,
         confirmed: None,
         second: settings.second.map(|(method, code)| signin::Second { method, code }),
         start: None,

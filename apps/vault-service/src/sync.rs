@@ -29,6 +29,7 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use amethystora_vault_core::items::KIND_SETTINGS;
+use amethystora_vault_core::kemlock::SecretKey;
 use amethystora_vault_core::protocol::{Approval, Refusal, Request};
 use amethystora_vault_core::reports::settings::{self as report_settings, ReportSettings};
 use amethystora_vault_core::store::{BatchItem, BatchWriter, Store, Trouble};
@@ -1176,6 +1177,8 @@ struct Attempt {
     server: Server,
     email: String,
     password: Zeroizing<Vec<u8>>,
+    /// The account's Secret Key, when the person typed one (a Kemlock sign-in only)
+    secret_key: Option<SecretKey>,
     confirmed: Option<u32>,
     /// A second step: its provider number and the code
     two_factor: Option<(u8, Zeroizing<String>)>,
@@ -1196,6 +1199,15 @@ fn attempt(body: &Value) -> Result<Attempt, Value> {
     let server = Server::from_address(text(body, "address", 300).ok_or_else(bad)?).map_err(|why| refused(why.name()))?;
     let email = text(body, "email", 254).filter(|email| email.contains('@')).ok_or_else(bad)?.to_string();
     let password = body.get("secret").and_then(Value::as_str).and_then(|secret| base64::engine::general_purpose::STANDARD.decode(secret).ok()).filter(|secret| !secret.is_empty() && secret.len() <= 1024).ok_or_else(bad)?;
+    // Read here, so that a mistyped key is refused before anybody is asked and before anything is sent. The refusal does not
+    // repeat what was typed
+    let secret_key = match body.get("secret_key") {
+        None | Some(Value::Null) => None,
+        Some(given) => {
+            let typed = given.as_str().and_then(|given| base64::engine::general_purpose::STANDARD.decode(given).ok()).map(Zeroizing::new).filter(|typed| typed.len() <= 256).ok_or_else(bad)?;
+            Some(std::str::from_utf8(&typed).ok().and_then(|typed| SecretKey::parse(typed).ok()).ok_or_else(|| refused("secret-key-invalid"))?)
+        }
+    };
     let confirmed = body.get("confirm_kdf").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
     let two_factor = match body.get("two_factor") {
         None | Some(Value::Null) => None,
@@ -1225,6 +1237,7 @@ fn attempt(body: &Value) -> Result<Attempt, Value> {
         server,
         email: crypto::normalize_email(&email),
         password: Zeroizing::new(password),
+        secret_key,
         confirmed,
         two_factor,
         new_device,
@@ -1313,16 +1326,22 @@ fn start_connect(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Ne
             _ => None,
         };
         let (kem_email, kem_address) = (attempt.email.clone(), attempt.server.address.clone());
+        // Signing in again uses the key the connection kept: an empty field never means an account without one, since a sign-in
+        // from the password alone would let a server test guesses of it
+        let kept_key = old.as_ref().and_then(|old| old.kemlock.secret_key.clone());
+        let with_key = attempt.secret_key.is_some() || kept_key.is_some();
         let job = move || -> Step {
             let _busy = busy;
             let mut http = match NetHttp::open(&net, &server, keep_ca.as_deref(), keep_pin.as_deref(), cancel, Instant::now() + limit) {
                 Ok(http) => http,
                 Err(failure) => return Step::Problem(Problem::Net(failure)),
             };
-            let Attempt { server, email, password, confirmed, two_factor, email_code, start_second, .. } = attempt;
+            let Attempt { server, email, password, secret_key, confirmed, two_factor, email_code, start_second, .. } = attempt;
+            // One typed now wins over the kept one: it may have been replaced on another device
+            let secret_key = secret_key.or(kept_key);
             let Ok(text) = std::str::from_utf8(&password) else { return Step::Problem(Problem::BadResponse) };
             let second = two_factor.as_ref().and_then(|(provider, code)| Some((amethystora_vault_core::kemlock::sync::signin::method_of(*provider)?, code.as_str())));
-            let attempt = crate::sync_kemlock::KemAttempt { server: &server, email: &email, password: text, confirmed, second, start: start_second.or(email_code.then_some(amethystora_vault_core::kemlock::sync::signin::Start::Email)), pinned: kem_pinned, device_id: kem_device.as_deref(), pending: kem_pending };
+            let attempt = crate::sync_kemlock::KemAttempt { server: &server, email: &email, password: text, secret_key: secret_key.as_ref(), confirmed, second, start: start_second.or(email_code.then_some(amethystora_vault_core::kemlock::sync::signin::Start::Email)), pinned: kem_pinned, device_id: kem_device.as_deref(), pending: kem_pending };
             match crate::sync_kemlock::connect(&mut http, attempt, &exe) {
                 crate::sync_kemlock::KemStep::Connected(connected) => Step::Kemlock(connected),
                 crate::sync_kemlock::KemStep::Email(pending) => Step::Email(pending),
@@ -1349,7 +1368,14 @@ fn start_connect(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Ne
                     })
                 }
                 Step::Kemlock(connected) => kemlock_connected(service, uid, *connected, &kem_address, &kem_email, ca, pin),
-                Step::Problem(problem) => Next::Answer(problem_answer(&problem)),
+                Step::Problem(problem) => {
+                    let mut answer = problem_answer(&problem);
+                    // The refusal does not say which of the two was wrong: the person is told that a key was in it
+                    if with_key && problem == Problem::Kemlock(amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_OR_SERVER) {
+                        answer["with_secret_key"] = json!(true);
+                    }
+                    Next::Answer(answer)
+                }
             }
         }))
     })())

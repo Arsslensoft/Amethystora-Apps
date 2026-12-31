@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use amethystora_vault_core::items::{BackupCode, BackupService, Password, Secret};
+use amethystora_vault_core::kemlock::SecretKey;
 use amethystora_vault_core::kemlock::sync::fake::{Attack, FakeKemlock};
 use amethystora_vault_core::protocol::Approval;
 use amethystora_vault_core::slots::fake::FakeChip;
@@ -1046,6 +1047,58 @@ fn a_refused_approval_connects_nothing() {
     let answer = rig.connect();
     assert_eq!(answer["ok"], json!(false));
     assert!(rig.kem.lock().unwrap().seen.is_empty(), "the server heard nothing");
+}
+
+/// The `sk2` vectors' first key (32 zero bytes), and it mistyped
+const SECRET_KEY: &str = "KL2-00000-00000-00000-00000-00000-00000-00000-00000-00000-00000-018FG";
+const MISTYPED_KEY: &str = "KL2-0A000-00000-00000-00000-00000-00000-00000-00000-00000-00000-018FG";
+
+#[test]
+fn a_mistyped_secret_key_is_refused_before_anything_is_sent() {
+    let rig = rig("kem-sk-typo", Settings::default());
+    rig.set_up();
+    let mut request = rig.connection_request();
+    request["secret_key"] = json!(b64(MISTYPED_KEY));
+    let answer = rig.talk().ask(request);
+    assert_eq!(answer["problem"], json!("secret-key-invalid"), "{answer}");
+    assert!(!answer.to_string().contains("0A000"), "{answer}");
+    assert!(rig.kem.lock().unwrap().seen.is_empty(), "the server heard nothing");
+    assert_eq!(rig.status()["connected"], json!(false));
+}
+
+#[test]
+fn an_account_with_a_secret_key_connects_and_signs_in_again_with_the_kept_one() {
+    const KEYED: &str = "kim@kemlock.example.test";
+    let rig = rig("kem-sk", Settings::default());
+    rig.set_up();
+    rig.kem.lock().unwrap().make_account_keyed(KEYED, PASSWORD, &SecretKey::parse(SECRET_KEY).unwrap());
+    let mut request = rig.connection_request();
+    request["email"] = json!(KEYED);
+    // Without it: refused as a wrong password is
+    let refused = rig.talk().ask(request.clone());
+    assert_eq!(refused["problem"], json!("wrong-password-or-server"), "{refused}");
+    assert!(refused.get("with_secret_key").is_none(), "{refused}");
+    let mut keyed = request.clone();
+    keyed["secret_key"] = json!(b64(SECRET_KEY));
+    let answer = rig.talk().ask(keyed);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.connection()["kemlock"]["secret_key"], json!(SECRET_KEY));
+    assert!(!rig.status().to_string().contains(&SECRET_KEY[4..]));
+    // Signed in to again with nothing typed: the kept key is used
+    request["reconnect"] = json!(true);
+    let again = rig.talk().ask(request.clone());
+    assert_eq!(again["ok"], json!(true), "{again}");
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.connection()["kemlock"]["secret_key"], json!(SECRET_KEY));
+    // A refusal with a key in it says so
+    request["secret"] = json!(b64("not the password"));
+    let refused = rig.talk().ask(request);
+    assert_eq!(refused["with_secret_key"], json!(true), "{refused}");
+    // Nothing of the key ever left
+    assert!(rig.kem.lock().unwrap().seen.iter().all(|seen| !seen.body.contains(&SECRET_KEY[4..])));
 }
 
 #[test]

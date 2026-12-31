@@ -23,6 +23,7 @@ pub mod opaque;
 pub mod phrase;
 pub mod sealedbox;
 pub mod secret;
+pub mod secret_key;
 pub mod sig1;
 pub mod sync;
 
@@ -30,6 +31,7 @@ pub mod sync;
 mod vectors;
 
 pub use secret::{Key, RootKey, Secret};
+pub use secret_key::SecretKey;
 
 /// Why a Kemlock value was not accepted
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

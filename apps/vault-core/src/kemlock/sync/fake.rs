@@ -53,11 +53,11 @@ use zeroize::Zeroizing;
 use crate::kemlock::bundle::Bundle;
 use crate::kemlock::conv::{Owner, OwnerKind, Uuid, b64_decode, b64_encode, item_uuid};
 use crate::kemlock::item::{Kem1Item, WireItem};
-use crate::kemlock::keys::{PrivateKeys, password_wrap_key, user_key, wrap_root_key};
+use crate::kemlock::keys::{PrivateKeys, auth_secret, password_wrap_key, user_key, wrap_root_key};
 use crate::kemlock::manifest::{Entry, Manifest};
 use crate::kemlock::master::{DEFAULT_PARAMS, KdfParams};
 use crate::kemlock::opaque::{self, Kernel, Suite};
-use crate::kemlock::{Key, RootKey};
+use crate::kemlock::{Key, RootKey, SecretKey};
 use crate::sync::address::Server;
 use crate::sync::api::{Http, NetFailure, Problem, Request, Response};
 
@@ -608,6 +608,15 @@ impl FakeKemlock {
 
     /// The same under Argon2id settings of the test's choosing (below the defaults, or above), which prelogin then answers
     pub fn make_account_with(&mut self, email: &str, password: &str, params: KdfParams) -> String {
+        self.register(email, password, params, None)
+    }
+
+    /// An account with a Secret Key, registered over its auth secret and wrapped under its own wrap
+    pub fn make_account_keyed(&mut self, email: &str, password: &str, secret_key: &SecretKey) -> String {
+        self.register(email, password, DEFAULT_PARAMS, Some(secret_key))
+    }
+
+    fn register(&mut self, email: &str, password: &str, params: KdfParams, secret_key: Option<&SecretKey>) -> String {
         let mut account = self.blank(email, password);
         account.kdf = params;
         let master = if self.real_argon2 {
@@ -615,9 +624,10 @@ impl FakeKemlock {
         } else {
             derive(password, &account.salt, &account.kdf).expect("the stand-in derives")
         };
-        let (state, request) = opaque::registration_start(&master).expect("registration starts");
+        let auth = auth_secret(&master, secret_key, &account.salt);
+        let (state, request) = opaque::registration_start(&auth).expect("registration starts");
         let response = ServerRegistration::<Suite>::start(&self.setup, RegistrationRequest::deserialize(&request).expect("a request"), account.email.as_bytes()).expect("the server starts").message;
-        let registered = opaque::registration_finish(state, &master, &response.serialize()).expect("registration finishes");
+        let registered = opaque::registration_finish(state, &auth, &response.serialize()).expect("registration finishes");
         account.record = Some(ServerRegistration::<Suite>::finish(RegistrationUpload::deserialize(&registered.upload).expect("an upload")));
         let root = RootKey::random();
         let private = PrivateKeys::generate();
@@ -625,7 +635,8 @@ impl FakeKemlock {
         account.public_bundle = bundle.to_bytes();
         account.bundle_signature = bundle.sign(&private.sig1).expect("the bundle signs");
         account.sealed_private_keys = private.seal(&user_key(&root), &account.id, 1);
-        account.wrapped_root_key = wrap_root_key(&root, &password_wrap_key(&master, registered.export_key.as_bytes()), &account.id, 1);
+        let wrap = password_wrap_key(&master, secret_key, registered.export_key.as_bytes());
+        account.wrapped_root_key = wrap_root_key(&root, &wrap, &account.id, 1, secret_key);
         account.root = Some(root);
         account.key_version = 1;
         let id = account.id.to_string();

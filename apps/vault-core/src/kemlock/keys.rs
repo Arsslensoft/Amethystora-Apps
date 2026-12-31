@@ -1,17 +1,29 @@
 //! The account's keys (`crypto.md`, "Account keys"): the root key, the Kemlock user key and its labelled children, the
 //! password wrap of the root key, and the account's sealed private keys.
+//!
+//! An account may have a Secret Key (`secret_key`), a second secret beside the master password. It changes three things, each
+//! by the key's kind: the OPAQUE password, the wrap key of the root key and the label of the wrap's aad. With none (version 0)
+//! they are what they were: the master key, and the `v1` wrap.
 
 use zeroize::Zeroizing;
 
-use super::aead::{self, hkdf};
+use super::aead::{self, hkdf, hkdf_salted, hkdf_sha512};
 use super::conv::Uuid;
 use super::kx1::{self, Kx1PrivateKey};
+use super::secret_key::SecretKey;
 use super::sig1::{self, Sig1PrivateKey};
 use super::{Error, Key, Result, RootKey};
 
 pub const LABEL_USER: &str = "kemlock/v1/user";
 pub const LABEL_PASSWORD_WRAP: &str = "kemlock/v1/password-wrap";
 const LABEL_ROOT_WRAP: &str = "kemlock/v1/root-wrap";
+/// The labels of an account with an `sk1` Secret Key (`v2`) and with an `sk2` one (`v3`)
+const LABEL_AUTH_V2: &str = "kemlock/v2/2skd-auth";
+const LABEL_PASSWORD_WRAP_V2: &str = "kemlock/v2/password-wrap";
+const LABEL_ROOT_WRAP_V2: &str = "kemlock/v2/root-wrap";
+const LABEL_AUTH_V3: &str = "kemlock/v3/2skd-auth";
+const LABEL_PASSWORD_WRAP_V3: &str = "kemlock/v3/password-wrap";
+const LABEL_ROOT_WRAP_V3: &str = "kemlock/v3/root-wrap";
 const LABEL_PRIVATE_KEYS: &str = "kemlock/v1/private-keys";
 
 /// The children of the user key, each under its own label
@@ -45,18 +57,51 @@ pub fn child_key(user: &Key, child: Child) -> Key {
     hkdf(user.as_bytes(), child.label().as_bytes())
 }
 
-/// The wrap key of the root key: `HKDF(ikm = master key ‖ OPAQUE export key, info = "kemlock/v1/password-wrap", L = 32)`.
-/// Neither the master key nor the export key alone opens the wrap.
-pub fn password_wrap_key(master: &Key, export_key: &[u8; 64]) -> Key {
-    let mut ikm = Zeroizing::new(Vec::with_capacity(96));
-    ikm.extend_from_slice(master.as_bytes());
-    ikm.extend_from_slice(export_key);
-    hkdf(&ikm, LABEL_PASSWORD_WRAP.as_bytes())
+/// The OPAQUE password, at every sign-in. With no Secret Key it is the password key itself (the Argon2id master key); with one,
+/// `HKDF(ikm = password key ‖ secret key, salt = the KDF salt, info = the version's "2skd-auth", L = 32)`, SHA-256 for `sk1`
+/// and SHA-512 for `sk2`.
+pub fn auth_secret(password_key: &Key, secret_key: Option<&SecretKey>, salt: &[u8]) -> Key {
+    let Some(secret_key) = secret_key else { return password_key.clone() };
+    let ikm = two_secrets(password_key, secret_key, &[]);
+    match secret_key {
+        SecretKey::V1(_) => hkdf_salted(&ikm, salt, LABEL_AUTH_V2.as_bytes()),
+        SecretKey::V2(_) => hkdf_sha512(&ikm, Some(salt), LABEL_AUTH_V3.as_bytes()),
+    }
 }
 
-/// `"kemlock/v1/root-wrap" ‖ account id (16) ‖ u32be(key version)`
-pub fn root_wrap_aad(account: &Uuid, key_version: u32) -> Vec<u8> {
-    let mut aad = LABEL_ROOT_WRAP.as_bytes().to_vec();
+/// The wrap key of the root key: `HKDF(ikm = password key ‖ secret key ‖ OPAQUE export key, salt = absent, info = the version's
+/// "password-wrap", L = 32)`, with no secret key in it for an account that has none. None of the parts alone opens the wrap.
+pub fn password_wrap_key(password_key: &Key, secret_key: Option<&SecretKey>, export_key: &[u8; 64]) -> Key {
+    match secret_key {
+        None => {
+            let mut ikm = Zeroizing::new(Vec::with_capacity(96));
+            ikm.extend_from_slice(password_key.as_bytes());
+            ikm.extend_from_slice(export_key);
+            hkdf(&ikm, LABEL_PASSWORD_WRAP.as_bytes())
+        }
+        Some(key @ SecretKey::V1(_)) => hkdf(&two_secrets(password_key, key, export_key), LABEL_PASSWORD_WRAP_V2.as_bytes()),
+        Some(key @ SecretKey::V2(_)) => hkdf_sha512(&two_secrets(password_key, key, export_key), None, LABEL_PASSWORD_WRAP_V3.as_bytes()),
+    }
+}
+
+/// `password key (32) ‖ secret key (16 or 32) ‖ rest`, in memory that is wiped and never moves
+fn two_secrets(password_key: &Key, secret_key: &SecretKey, rest: &[u8]) -> Zeroizing<Vec<u8>> {
+    let secret = secret_key.as_bytes();
+    let mut ikm = Zeroizing::new(Vec::with_capacity(32 + secret.len() + rest.len()));
+    ikm.extend_from_slice(password_key.as_bytes());
+    ikm.extend_from_slice(secret);
+    ikm.extend_from_slice(rest);
+    ikm
+}
+
+/// `the version's "root-wrap" ‖ account id (16) ‖ u32be(key version)`
+pub fn root_wrap_aad(account: &Uuid, key_version: u32, secret_key: Option<&SecretKey>) -> Vec<u8> {
+    let label = match secret_key {
+        None => LABEL_ROOT_WRAP,
+        Some(SecretKey::V1(_)) => LABEL_ROOT_WRAP_V2,
+        Some(SecretKey::V2(_)) => LABEL_ROOT_WRAP_V3,
+    };
+    let mut aad = label.as_bytes().to_vec();
     aad.extend_from_slice(account.as_bytes());
     aad.extend_from_slice(&key_version.to_be_bytes());
     aad
@@ -65,22 +110,23 @@ pub fn root_wrap_aad(account: &Uuid, key_version: u32) -> Vec<u8> {
 /// The wrapped root key's length: nonce, 64 bytes, tag
 pub const WRAPPED_ROOT_KEY: usize = aead::NONCE + 64 + aead::TAG;
 
-/// Wraps the root key under the password wrap key: `nonce(12) ‖ ciphertext(64) ‖ tag(16)`
-pub fn wrap_root_key(root: &RootKey, wrap_key: &Key, account: &Uuid, key_version: u32) -> Vec<u8> {
-    aead::seal(wrap_key.as_bytes(), root.as_bytes(), &root_wrap_aad(account, key_version))
+/// Wraps the root key under the password wrap key: `nonce(12) ‖ ciphertext(64) ‖ tag(16)`. The Secret Key is the one the wrap key
+/// was made with: its kind names the aad.
+pub fn wrap_root_key(root: &RootKey, wrap_key: &Key, account: &Uuid, key_version: u32, secret_key: Option<&SecretKey>) -> Vec<u8> {
+    aead::seal(wrap_key.as_bytes(), root.as_bytes(), &root_wrap_aad(account, key_version, secret_key))
 }
 
 /// With the nonce given: for the vectors
 #[cfg(test)]
-pub(crate) fn wrap_root_key_with_nonce(root: &RootKey, wrap_key: &Key, nonce: &[u8; 12], account: &Uuid, key_version: u32) -> Vec<u8> {
-    aead::seal_with_nonce(wrap_key.as_bytes(), nonce, root.as_bytes(), &root_wrap_aad(account, key_version))
+pub(crate) fn wrap_root_key_with_nonce(root: &RootKey, wrap_key: &Key, nonce: &[u8; 12], account: &Uuid, key_version: u32, secret_key: Option<&SecretKey>) -> Vec<u8> {
+    aead::seal_with_nonce(wrap_key.as_bytes(), nonce, root.as_bytes(), &root_wrap_aad(account, key_version, secret_key))
 }
 
-pub fn unwrap_root_key(wrapped: &[u8], wrap_key: &Key, account: &Uuid, key_version: u32) -> Result<RootKey> {
+pub fn unwrap_root_key(wrapped: &[u8], wrap_key: &Key, account: &Uuid, key_version: u32, secret_key: Option<&SecretKey>) -> Result<RootKey> {
     if wrapped.len() != WRAPPED_ROOT_KEY {
         return Err(Error::Malformed("a wrapped root key is 92 bytes"));
     }
-    let plain = aead::open(wrap_key.as_bytes(), wrapped, &root_wrap_aad(account, key_version))?;
+    let plain = aead::open(wrap_key.as_bytes(), wrapped, &root_wrap_aad(account, key_version, secret_key))?;
     RootKey::from_slice(&plain).ok_or(Error::Unopened)
 }
 

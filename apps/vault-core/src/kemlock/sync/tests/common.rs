@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use crate::items::{Account, BackupCode, BackupService, OtpKind, Password, Secret};
 use crate::keys::{self, KeyType};
 use crate::protocol::Approval;
+use crate::kemlock::SecretKey;
 use crate::kemlock::master::KdfParams;
 use crate::sync::address::Server;
 use crate::sync::api::Problem;
@@ -39,6 +40,7 @@ pub fn server() -> FakeKemlock {
 /// What a test changes in an attempt: owned, so that a closure may name a code or an id that lives in the test
 #[derive(Default)]
 pub struct Tweak {
+    pub secret_key: Option<SecretKey>,
     pub confirmed: Option<u32>,
     pub second: Option<(String, String)>,
     pub send_email: bool,
@@ -54,6 +56,7 @@ impl Tweak {
             server,
             email,
             password,
+            secret_key: self.secret_key.as_ref(),
             confirmed: self.confirmed,
             second: self.second.as_ref().map(|(method, code)| Second { method, code }),
             start: self.start.or(self.send_email.then_some(Start::Email)),

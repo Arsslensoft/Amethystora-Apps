@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::kemlock::conv::{Uuid, b64_decode, b64_encode};
-use crate::kemlock::keys::{password_wrap_key, unwrap_root_key};
+use crate::kemlock::keys::{auth_secret, password_wrap_key, unwrap_root_key};
 use crate::kemlock::master::{Confirm, KdfParams};
 use crate::kemlock::opaque;
-use crate::kemlock::{Key, RootKey, Secret};
+use crate::kemlock::{Key, RootKey, Secret, SecretKey};
 use crate::sync::address::Server;
 use crate::sync::api::{self, Expired, Http, KdfProblem, Problem};
 
@@ -36,6 +36,9 @@ pub struct Attempt<'a> {
     /// Trimmed and in lower case
     pub email: &'a str,
     pub password: &'a str,
+    /// The account's Secret Key, typed or kept from an earlier sign-in; none for an account without one. This client decides
+    /// by it alone what it sends, never by what the server says of the account
+    pub secret_key: Option<&'a SecretKey>,
     /// What the person agreed to be made of a key under Kemlock's defaults or over 256 MiB: `confirm_token` of the settings
     pub confirmed: Option<u32>,
     pub second: Option<Second<'a>>,
@@ -78,6 +81,7 @@ pub struct Pending {
     pub dpop_hex: Zeroizing<String>,
     pub challenge: String,
     pub master: Key,
+    pub secret_key: Option<SecretKey>,
     pub export: Secret<64>,
     pub params: KdfParams,
     pub salt: Vec<u8>,
@@ -132,12 +136,12 @@ fn device_of(attempt: &Attempt<'_>) -> Value {
     device
 }
 
-/// OPAQUE's two rounds. `Ok(None)` is a server proof that did not verify: a wrong password, or a server that is not the one registered
-/// with: the caller cannot tell which.
-fn opaque_login(api: &mut KemApi<'_>, email: &str, master: &Key, device: &Value) -> Result<Option<(opaque::LoggedIn, SignedIn)>, Problem> {
-    let (state, ke1) = opaque::login_start(master).map_err(|_| Problem::BadResponse)?;
+/// OPAQUE's two rounds over the auth secret. `Ok(None)` is a server proof that did not verify: a wrong password or Secret Key, or a
+/// server that is not the one registered with: the caller cannot tell which.
+fn opaque_login(api: &mut KemApi<'_>, email: &str, auth: &Key, device: &Value) -> Result<Option<(opaque::LoggedIn, SignedIn)>, Problem> {
+    let (state, ke1) = opaque::login_start(auth).map_err(|_| Problem::BadResponse)?;
     let (ke2, login_state) = api.opaque_start(email, &ke1)?;
-    let logged = match opaque::login_finish(state, master, &ke2) {
+    let logged = match opaque::login_finish(state, auth, &ke2) {
         Ok(logged) => logged,
         Err(crate::kemlock::Error::Unopened) => return Ok(None),
         Err(_) => return Err(Problem::BadResponse),
@@ -186,8 +190,9 @@ pub fn sign_in(http: &mut dyn Http, attempt: &Attempt<'_>, derive: &Derive<'_>) 
     }
     let master = derive(attempt.password, &salt, &params)?;
     let device = device_of(attempt);
+    let auth = auth_secret(&master, attempt.secret_key, &salt);
     // A wrong password, or a server that is not the one registered with: the caller cannot tell which
-    let Some((logged, signed)) = opaque_login(&mut api, attempt.email, &master, &device)? else { return Err(Problem::Kemlock(word::WRONG_PASSWORD_OR_SERVER)) };
+    let Some((logged, signed)) = opaque_login(&mut api, attempt.email, &auth, &device)? else { return Err(Problem::Kemlock(word::WRONG_PASSWORD_OR_SERVER)) };
     with_signed(&mut api, attempt, master, logged.export_key, params, salt, device, signed)
 }
 
@@ -213,6 +218,7 @@ fn with_signed(api: &mut KemApi<'_>, attempt: &Attempt<'_>, master: Key, export:
                     dpop_hex: attempt.dpop.to_hex(),
                     challenge,
                     master,
+                    secret_key: attempt.secret_key.cloned(),
                     export,
                     params,
                     salt,
@@ -256,7 +262,7 @@ pub fn finish_pending(http: &mut dyn Http, server: &Server, pending: Pending, an
         }
         _ => return Err(Problem::Unsupported),
     };
-    let attempt = Attempt { server, email: "", password: "", confirmed: None, second: None, start: None, pinned: None, device_id: None, dpop: &dpop };
+    let attempt = Attempt { server, email: "", password: "", secret_key: pending.secret_key.as_ref(), confirmed: None, second: None, start: None, pinned: None, device_id: None, dpop: &dpop };
     finish(&mut api, &attempt, pending.master.clone(), pending.export.clone(), pending.params, pending.salt.clone(), tokens)
 }
 
@@ -271,11 +277,12 @@ fn finish(api: &mut KemApi<'_>, attempt: &Attempt<'_>, master: Key, export: Secr
     let key_version = keys.get("keyVersion").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0).ok_or(Problem::BadResponse)?;
     let (wrapped, bundle, signature, sealed) = (text("wrappedRootKey")?, text("publicBundle")?, text("bundleSignature")?, text("sealedPrivateKeys")?);
     let account_id = Uuid::parse(&tokens.user_id).map_err(|_| Problem::BadResponse)?;
-    let wrap = password_wrap_key(&master, export.as_bytes());
-    let root = unwrap_root_key(&wrapped, &wrap, &account_id, key_version).map_err(|_| Problem::CannotOpen)?;
+    let wrap = password_wrap_key(&master, attempt.secret_key, export.as_bytes());
+    let root = unwrap_root_key(&wrapped, &wrap, &account_id, key_version, attempt.secret_key).map_err(|_| Problem::CannotOpen)?;
     let Account { .. } = account::open(&root, &account_id, key_version, &bundle, &signature, &sealed)?;
     let state = KemlockState {
         dpop_key: attempt.dpop.to_hex().to_string(),
+        secret_key: attempt.secret_key.cloned(),
         device_id: tokens.device_id.clone(),
         key_version,
         kdf_memory_kib: params.memory_kib,

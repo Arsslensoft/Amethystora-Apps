@@ -23,7 +23,7 @@ use amethystora_vault_core::kemlock::master::KdfParams;
 use amethystora_vault_core::kemlock::sync::api::KemApi;
 use amethystora_vault_core::kemlock::sync::dpop::DpopKey;
 use amethystora_vault_core::kemlock::sync::signin::{self, Attempt as SignIn, Connected, Pending, Prompt, Second, Start, Step};
-use amethystora_vault_core::kemlock::Key;
+use amethystora_vault_core::kemlock::{Key, SecretKey};
 use amethystora_vault_core::sync::address::Server;
 use amethystora_vault_core::sync::api::{Http, KdfProblem, Problem};
 use amethystora_vault_core::sync::merge::{Access, Connection};
@@ -150,6 +150,8 @@ pub struct KemAttempt<'a> {
     pub server: &'a Server,
     pub email: &'a str,
     pub password: &'a str,
+    /// Typed now, or kept by the connection that is signed in to again
+    pub secret_key: Option<&'a SecretKey>,
     pub confirmed: Option<u32>,
     pub second: Option<(&'static str, &'a str)>,
     /// A second step that starts with a request of the server: the email's code, a security key's request
@@ -182,6 +184,7 @@ pub fn connect(http: &mut dyn Http, attempt: KemAttempt<'_>, exe: &Path) -> KemS
                 server: attempt.server,
                 email: attempt.email,
                 password: attempt.password,
+                secret_key: attempt.secret_key,
                 confirmed: attempt.confirmed,
                 second: attempt.second.map(|(method, code)| Second { method, code }),
                 start: attempt.start,

@@ -215,7 +215,7 @@ impl SyncPage {
         let address = widgets::entry("", "https://");
         address.set_direction(gtk::TextDirection::Ltr);
         server.append(&widgets::field(&t!("Address"), &address, &[]));
-        server.append(&widgets::p(&t!("Whoever opens this vault can reach that whole account, so a dedicated account is best. Its address is named under what this computer sends. The login happens in a terminal, where a second step is asked too."), &["soft", "small"]));
+        server.append(&widgets::p(&t!("Whoever opens this vault can reach that whole account, so a dedicated account is best. Its address is named under what this computer sends. The login happens in a terminal, where the Secret Key of an account that has one, and a second step, are asked too."), &["soft", "small"]));
         let error = widgets::problem();
         server.append(&error);
         if self.legacy_removed.get() {

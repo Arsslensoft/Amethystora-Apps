@@ -6,10 +6,16 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::kemlock::secret_key::{self, SecretKey};
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct KemlockState {
     /// The device's DPoP key (an Ed25519 seed, in hex): the tokens are bound to it
     pub dpop_key: String,
+    /// The account's Secret Key, for an account that has one: kept as its text, used again when the person signs in again, and
+    /// never sent. A run does not need it
+    #[serde(default, with = "secret_key::kept")]
+    pub secret_key: Option<SecretKey>,
     pub device_id: String,
     /// The key version of the account's bundle and of every item this client writes
     pub key_version: u32,

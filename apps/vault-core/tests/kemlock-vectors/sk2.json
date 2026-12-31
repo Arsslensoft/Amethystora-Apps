@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "canonical_variant": "  kl2  ooooo ooooo ooooo ooooo ooooo ooooo ooooo ooooo ooooo ooooo ol8fg\n",
+      "checksum_typo": "KL2-0A000-00000-00000-00000-00000-00000-00000-00000-00000-00000-018FG",
+      "formatted": "KL2-00000-00000-00000-00000-00000-00000-00000-00000-00000-00000-018FG",
+      "name": "zero",
+      "secret_key": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "canonical_variant": "  kl2  ooog4 or4om 3oe2o 9l85g r38el w8l24 gk2ga hc5rr 34dlp 7ox3r fmq98\n",
+      "checksum_typo": "KL2-0A0G4-0R40M-30E20-9185G-R38E1-W8124-GK2GA-HC5RR-34D1P-70X3R-FMQ98",
+      "formatted": "KL2-000G4-0R40M-30E20-9185G-R38E1-W8124-GK2GA-HC5RR-34D1P-70X3R-FMQ98",
+      "name": "counting",
+      "secret_key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
+    {
+      "canonical_variant": "  kl2  vfe2f lqofe mzeg6 c4855 esoo7 dpp9y 68d9k rdfcm gpckp vz4qx rz6vr\n",
+      "checksum_typo": "KL2-VAE2F-1Q0FE-MZEG6-C4855-ES007-DPP9Y-68D9K-RDFCM-GPCKP-VZ4QX-RZ6VR",
+      "formatted": "KL2-VFE2F-1Q0FE-MZEG6-C4855-ES007-DPP9Y-68D9K-RDFCM-GPCKP-VZ4QX-RZ6VR",
+      "name": "random-1",
+      "secret_key": "dbdc2786e07ba9f740cc220a5764003b6d64f8c86a6786bd9485993b6fe4bf71"
+    },
+    {
+      "canonical_variant": "  kl2  3jbb2 k4vhf cgjdh oak7q x96je d3zwv yofzd ece7c yhwoy f9jjy 9bp7r\n",
+      "checksum_typo": "KL2-3ABB2-K4VHF-CGJDH-0AK7Q-X96JE-D3ZWV-Y0FZD-ECE7C-YHW0Y-F9JJY-9BP7R",
+      "formatted": "KL2-3JBB2-K4VHF-CGJDH-0AK7Q-X96JE-D3ZWV-Y0FZD-ECE7C-YHW0Y-F9JJY-9BP7R",
+      "name": "random-2",
+      "secret_key": "1c96b14c9b8bd909362054cf7ea4d27347fe6fc07fdae638ecf4780f3d329792"
+    }
+  ],
+  "description": "256-bit client Secret Key encoded as KL2-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX (11 groups of 5 unpadded Crockford Base32 characters = 69 ASCII chars) over secret_key(32) || SHA-256(\"kemlock/v3/sk-check\" || secret_key)[0..2] plus three zero trailing padding bits.",
+  "format": "sk2",
+  "version": 1
+}
