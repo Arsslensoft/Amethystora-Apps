@@ -546,8 +546,12 @@ fn every_kind_but_the_private_ones_goes_by_default() {
     // The links and the connection are the service's: no program of the account reads, writes or approves them
     assert!(!rig.items("sync-links").is_empty());
     let listed = rig.items("sync-account");
-    assert_eq!(listed.len(), 1);
-    assert!(!listed[0].to_string().contains(EMAIL) && !listed[0].to_string().contains(&rig.kem_address()));
+    // The connection, and what the vault remembers of the servers it has seen
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    for item in &listed {
+        assert!(!item.to_string().contains(EMAIL) && !item.to_string().contains(&rig.kem_address()), "{item}");
+    }
+    assert_eq!(rig.ask(json!({"op": "get", "kind": "sync-account", "id": "server-memory"}))["ok"], json!(false));
     assert_eq!(rig.ask(json!({"op": "get", "kind": "sync-account", "id": "account"}))["ok"], json!(false));
     assert_eq!(rig.ask(json!({"op": "put", "kind": "sync-account", "id": "account", "name": "x", "value": {}}))["ok"], json!(false));
     // The non-exportable key stayed
@@ -788,7 +792,9 @@ fn turning_sync_off_signs_the_device_out_and_removes_the_connection_and_the_link
     until(|| (rig.status()["connected"] == json!(false)).then_some(()));
     assert_eq!(rig.kem.lock().unwrap().account(EMAIL).devices.len(), 0, "the device is signed out on the server");
     assert!(rig.items("sync-links").is_empty());
-    assert!(rig.items("sync-account").is_empty());
+    // What it remembers of the server stays, so that connecting again accepts no older keys
+    let left: Vec<Value> = rig.items("sync-account").iter().map(|item| item["id"].clone()).collect();
+    assert_eq!(left, [json!("server-memory")]);
     assert_eq!(rig.items("password").len(), 1, "the vault keeps its items");
     assert_eq!(rig.server_items().len(), 1, "and the server what it has");
     // Nothing runs any more
@@ -1307,7 +1313,7 @@ fn an_account_that_moved_is_signed_in_the_older_way_again_only_once_the_person_s
         server.combined_mut().moves = true;
     }
     assert_eq!(rig.connect()["ok"], json!(true));
-    assert!(rig.kem.lock().unwrap().record2_of(EMAIL).is_some(), "the account moved");
+    assert!(rig.kem.lock().unwrap().account_mut(EMAIL).record2.is_some(), "the account moved");
     rig.synced();
     rig.settle();
     assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));

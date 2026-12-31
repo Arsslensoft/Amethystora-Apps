@@ -21,8 +21,12 @@ fn a_missing_nonce_is_asked_for_once_and_the_retry_carries_it_in_a_new_proof() {
     let mut fake = server();
     let key = DpopKey::generate();
     let address = fake.server();
-    // The very first proof of a server has no nonce to carry: the answer gives it, and the same request goes again
-    let refused = KemApi::new(&mut fake, &address, &key).refresh("rt.nobody").err();
+    // A proof with no nonce to carry: the answer gives it, and the same request goes again
+    let mut api = KemApi::new(&mut fake, &address, &key);
+    api.config().unwrap();
+    api.nonce = None;
+    let refused = api.refresh("rt.nobody").err();
+    drop(api);
     assert_eq!(refused, Some(Problem::LoginExpired));
     let calls = token_calls(&fake);
     assert_eq!(calls.len(), 2);
@@ -69,20 +73,20 @@ fn the_previous_nonce_is_still_accepted_and_an_older_one_is_asked_again() {
     drop(api);
     fake.rotate_nonce();
     // Learned before the change: accepted at once, in one request
-    let before = fake.seen.len();
     let mut api = KemApi::new(&mut fake, &address, &key);
+    api.config().unwrap();
     api.nonce = learned.clone();
     assert_eq!(api.refresh("rt.nobody").err(), Some(Problem::LoginExpired));
     drop(api);
-    assert_eq!(fake.seen.len() - before, 1);
+    assert_eq!(token_calls(&fake).len(), 1);
     // Held across two changes: too old, asked again once, then through
     fake.rotate_nonce();
-    let before = fake.seen.len();
     let mut api = KemApi::new(&mut fake, &address, &key);
+    api.config().unwrap();
     api.nonce = learned;
     assert_eq!(api.refresh("rt.nobody").err(), Some(Problem::LoginExpired));
     drop(api);
-    assert_eq!(fake.seen.len() - before, 2);
+    assert_eq!(token_calls(&fake).len(), 1 + 2);
 }
 
 #[test]
@@ -93,6 +97,8 @@ fn a_clock_that_is_off_is_learned_from_the_servers_date_and_never_read_as_a_wron
     let address = fake.server();
     // The first proof is an hour out: refused for it, the answer's Date says how far, and the request goes again at the right time
     let mut api = KemApi::new(&mut fake, &address, &key);
+    api.config().unwrap();
+    api.skew = 0;
     assert_eq!(api.refresh("rt.nobody").err(), Some(Problem::LoginExpired));
     assert!((api.skew - 3600).abs() < 5, "{}", api.skew);
     drop(api);

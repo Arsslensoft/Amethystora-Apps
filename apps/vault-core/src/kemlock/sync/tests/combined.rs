@@ -63,7 +63,7 @@ fn a_granted_sign_in_moves_the_account_and_the_older_sign_in_is_never_asked_for_
     let mut server = both(true);
     let mut memory = Memory::default();
     let first = connected(remembering(&mut server, &mut memory, |_| {}));
-    assert!(server.record2_of(EMAIL).is_some(), "the account moved");
+    assert!(server.account_mut(EMAIL).record2.is_some(), "the account moved");
     assert!(memory.strong);
     let again = connected(remembering(&mut server, &mut memory, |_| {}));
     assert_eq!(again.root.as_bytes(), first.root.as_bytes());
@@ -76,7 +76,7 @@ fn a_move_is_made_after_a_second_step_too() {
     server.account_mut(EMAIL).totp = Some(TOTP_CODE.into());
     let mut memory = Memory::default();
     connected(remembering(&mut server, &mut memory, |t| t.second = Some(("totp".into(), TOTP_CODE.into()))));
-    assert!(server.record2_of(EMAIL).is_some());
+    assert!(server.account_mut(EMAIL).record2.is_some());
     assert!(memory.strong);
 }
 
@@ -87,7 +87,7 @@ fn a_commit_whose_answer_is_lost_is_sent_once_more() {
     let mut memory = Memory::default();
     connected(remembering(&mut server, &mut memory, |_| {}));
     assert_eq!(server.requests_to("/account/sign-in/commit"), 2);
-    assert!(server.record2_of(EMAIL).is_some());
+    assert!(server.account_mut(EMAIL).record2.is_some());
     assert!(memory.strong);
 }
 
@@ -123,7 +123,7 @@ fn an_account_with_a_secret_key_moves_and_signs_in_with_it_again() {
     server.combined_mut().moves = true;
     let mut memory = Memory::default();
     let first = connected(remembering(&mut server, &mut memory, |t| t.secret_key = Some(secret.clone())));
-    assert!(server.record2_of(EMAIL).is_some(), "the account moved");
+    assert!(server.account_mut(EMAIL).record2.is_some(), "the account moved");
     assert!(memory.strong);
     let again = connected(remembering(&mut server, &mut memory, |t| t.secret_key = Some(secret.clone())));
     assert_eq!(again.root.as_bytes(), first.root.as_bytes());
@@ -160,7 +160,7 @@ fn an_identity_the_server_does_not_prove_is_not_remembered() {
     let mut memory = Memory::default();
     assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::SERVER_CHANGED));
     assert_eq!(memory, Memory::default());
-    assert!(server.record2_of(EMAIL).is_none(), "nothing was moved");
+    assert!(server.account_mut(EMAIL).record2.is_none(), "nothing was moved");
 }
 
 #[test]
