@@ -10,6 +10,7 @@ use crate::kemlock::sync::dpop::DpopKey;
 use crate::kemlock::sync::fake::{self, Attack, FakeKemlock, TOTP_CODE};
 use crate::kemlock::sync::signin::{self, KeyMark, Memory, Step};
 use crate::kemlock::sync::word;
+use crate::kemlock::{Secret, SecretKey};
 use crate::sync::api::Problem;
 
 fn both(moves: bool) -> FakeKemlock {
@@ -77,6 +78,55 @@ fn a_move_is_made_after_a_second_step_too() {
     connected(remembering(&mut server, &mut memory, |t| t.second = Some(("totp".into(), TOTP_CODE.into()))));
     assert!(server.record2_of(EMAIL).is_some());
     assert!(memory.strong);
+}
+
+#[test]
+fn a_commit_whose_answer_is_lost_is_sent_once_more() {
+    let mut server = both(true);
+    server.attack(Attack::CommitAnswerLost);
+    let mut memory = Memory::default();
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(server.requests_to("/account/sign-in/commit"), 2);
+    assert!(server.record2_of(EMAIL).is_some());
+    assert!(memory.strong);
+}
+
+#[test]
+fn of_two_devices_moving_at_once_the_second_is_signed_in_and_takes_the_first_ones_move() {
+    let mut server = both(true);
+    server.attack(Attack::MovedAtCommit);
+    let mut memory = Memory::default();
+    let first = connected(remembering(&mut server, &mut memory, |_| {}));
+    assert!(!memory.strong, "its own move was refused");
+    assert_eq!(server.requests_to("/account/sign-in/commit"), 1);
+    let again = connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(again.root.as_bytes(), first.root.as_bytes());
+    assert!(memory.strong);
+}
+
+#[test]
+fn an_account_another_device_moved_during_the_sign_in_is_checked_again() {
+    let mut server = both(false);
+    server.attack(Attack::MovedBeforeKeys(EMAIL.into()));
+    let mut memory = Memory::default();
+    let done = connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(server.requests_to("/v2/auth/login/start"), 1);
+    assert_eq!(done.root.as_bytes(), server.account(EMAIL).root.as_ref().unwrap().as_bytes());
+}
+
+#[test]
+fn an_account_with_a_secret_key_moves_and_signs_in_with_it_again() {
+    let secret = SecretKey::V2(Secret::random());
+    let mut server = FakeKemlock::new(fake::BASE);
+    server.make_account_keyed(EMAIL, PASSWORD, &secret);
+    server.combine();
+    server.combined_mut().moves = true;
+    let mut memory = Memory::default();
+    let first = connected(remembering(&mut server, &mut memory, |t| t.secret_key = Some(secret.clone())));
+    assert!(server.record2_of(EMAIL).is_some(), "the account moved");
+    assert!(memory.strong);
+    let again = connected(remembering(&mut server, &mut memory, |t| t.secret_key = Some(secret.clone())));
+    assert_eq!(again.root.as_bytes(), first.root.as_bytes());
 }
 
 #[test]

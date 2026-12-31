@@ -400,9 +400,17 @@ impl FakeKemlock {
         if self.combined_mut().done.contains(&pending) {
             return Ok(Reply::empty(204));
         }
+        if self.take_attack(|a| matches!(a, super::Attack::MovedAtCommit)).is_some() {
+            let email = self.accounts[account].email.clone();
+            self.move_to_opaque2(&email, None);
+        }
         let Some(held) = self.combined_mut().pendings.remove(&pending).filter(|held| held.account == account) else { return Err(Reply::bad("the move can't go on")) };
         if !held.trial.finish(&finalization) {
             return Err(Reply::problem(401, "unauthorized", "wrong password"));
+        }
+        // A move only goes up: from the older sign-in, or to a newer epoch
+        if self.accounts[account].record2.as_ref().is_some_and(|(epoch, _)| *epoch >= held.epoch) {
+            return Err(Reply::problem(409, "account-changed", "the account moved"));
         }
         let account = &mut self.accounts[account];
         account.wrap_before = Some(std::mem::replace(&mut account.wrapped_root_key, held.wrapped));

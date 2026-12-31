@@ -137,6 +137,12 @@ pub enum Attack {
     ForeignIdentity,
     /// The next combined finish answers no identity
     NoIdentity,
+    /// The next commit of a move is made, and its answer is lost on the way
+    CommitAnswerLost,
+    /// Another device's move gets in before the next commit
+    MovedAtCommit,
+    /// Another device moves this account before the next answer about its keys
+    MovedBeforeKeys(String),
     /// An item is served under another kind
     Relabel { item: String, kind: String },
     /// An item is served as a tombstone that still carries its ciphertext
@@ -1726,9 +1732,17 @@ impl Http for FakeKemlock {
         self.seen.push(Seen { method: request.method.to_string(), url: request.url.clone(), headers: request.headers.iter().map(|(n, v)| (n.to_ascii_lowercase(), v.clone())).collect(), body });
         let Some(rest) = request.url.strip_prefix(self.listen.as_str()).filter(|rest| rest.starts_with('/')).map(str::to_string) else { return Err(NetFailure::NotAllowed) };
         let mut request = request;
+        if rest.ends_with("/account/keys")
+            && let Some(Attack::MovedBeforeKeys(email)) = self.take_attack(|a| matches!(a, Attack::MovedBeforeKeys(_)))
+        {
+            self.move_to_opaque2(&email, None);
+        }
         let mut reply = match self.take_device_proof(&mut request).and_then(|()| self.route(&request, &rest)) {
             Ok(reply) | Err(reply) => reply,
         };
+        if rest.ends_with("/account/sign-in/commit") && self.take_attack(|a| matches!(a, Attack::CommitAnswerLost)).is_some() {
+            return Err(NetFailure::Timeout);
+        }
         reply.headers.push(("dpop-nonce".into(), self.nonce()));
         reply.headers.push(("date".into(), http_date(self.now())));
         Ok(Response { status: reply.status, body: Zeroizing::new(reply.body), headers: reply.headers })
