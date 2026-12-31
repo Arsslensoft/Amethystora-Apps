@@ -246,3 +246,22 @@ fn a_server_that_stopped_keeping_second_keys_is_served_without_one() {
     let refresh: Value = serde_json::from_str(&server.seen.iter().rev().find(|seen| seen.path().ends_with("/auth/token")).unwrap().body).unwrap();
     assert!(refresh.get("deviceProof").is_none());
 }
+
+// --- Passkeys, which this vault shows none of -------------------------------------------------------------------------------------
+
+#[test]
+fn an_ml_dsa_passkey_is_kept_as_it_is_when_other_items_are_saved() {
+    let mut server = server();
+    let passkey = serde_json::json!({"id": "5d0a7c1e-2b9f-4e43-8a61-0f6b2c9d4e11", "rpId": "example.test", "userName": "sam", "algorithm": -50, "privateKey": "c2VlZA", "counter": 0});
+    let id = server.plant_item(EMAIL, "passkey", &passkey);
+    server.sign_manifest(EMAIL);
+    let before = (server.wire_of(EMAIL, &id).unwrap(), server.plain_of(EMAIL, &id));
+    let mut client = Client::connect(&mut server, EMAIL);
+    assert!(client.sync(&mut server).problem.is_none());
+    client.put("password", PASSWORD_ID, with_id(password("Mail", "sam", "p1", "mail.example"), PASSWORD_ID));
+    assert!(client.sync(&mut server).problem.is_none());
+    assert!(client.sync(&mut server).problem.is_none());
+    assert_eq!((server.wire_of(EMAIL, &id).unwrap(), server.plain_of(EMAIL, &id)), before);
+    // And the vault's signed list still holds it
+    assert!(server.manifest(EMAIL).unwrap().entries.iter().any(|entry| entry.item_id.to_string() == id && !entry.deleted));
+}

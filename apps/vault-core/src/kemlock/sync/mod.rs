@@ -27,8 +27,8 @@ mod tests;
 pub const DEVICE_NAME: &str = crate::sync::DEVICE_NAME;
 pub const DEVICE_KIND: &str = "amethystora";
 /// What this vault can do, as it says at every sign-in and refresh of a server that asks (`crypto.md`, "What a device
-/// supports")
-pub const CLIENT_FEATURES: &[&str] = &["opaque2", "sig2", DEVICE_PROOF];
+/// supports"). The vault shows no passkeys: `passkey-mldsa` says that it keeps an ML-DSA one as it is while it saves the rest
+pub const CLIENT_FEATURES: &[&str] = &["opaque2", "sig2", DEVICE_PROOF, "passkey-mldsa"];
 /// The server keeps a second device key's hash, and this vault signs with one (`crypto.md`, "Device proofs")
 pub const DEVICE_PROOF: &str = "device-proof-2";
 
