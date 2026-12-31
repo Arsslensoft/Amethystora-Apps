@@ -493,8 +493,9 @@ impl<'a> KemApi<'a> {
             _ => {}
         }
         let body = answer.json()?;
-        let identity = body.get("identity").ok_or(Problem::BadResponse)?;
-        let identity = Identity { public_key: bytes_of(identity, "publicKey")?, mac: bytes_of(identity, "mac")? };
+        // One that is missing or can't be read is one that proves nothing: the sign-in refuses it, and signs out
+        let identity = body.get("identity").and_then(|identity| Some(Identity { public_key: bytes_of(identity, "publicKey").ok()?, mac: bytes_of(identity, "mac").ok()? }));
+        let identity = identity.unwrap_or(Identity { public_key: Vec::new(), mac: Vec::new() });
         let move_grant = grant_of(&body);
         Ok(SignInFinished::Answered { signed: signed_in(&body)?, identity, move_grant })
     }

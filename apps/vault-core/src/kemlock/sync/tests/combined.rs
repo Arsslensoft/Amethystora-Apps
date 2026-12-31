@@ -114,6 +114,16 @@ fn an_identity_the_server_does_not_prove_is_not_remembered() {
 }
 
 #[test]
+fn a_sign_in_answered_without_an_identity_is_signed_out_of() {
+    let mut server = both(true);
+    server.attack(Attack::NoIdentity);
+    let mut memory = Memory::default();
+    assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::SERVER_CHANGED));
+    assert_eq!(memory, Memory::default());
+    assert_eq!(server.requests_to("/devices/sign-out"), 1);
+}
+
+#[test]
 fn a_moved_account_uses_opaque2_on_a_rolled_back_server_and_nothing_older() {
     let mut server = both(true);
     let mut memory = Memory::default();

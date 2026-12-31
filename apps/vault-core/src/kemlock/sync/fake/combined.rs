@@ -294,6 +294,11 @@ impl FakeKemlock {
         if movable {
             reply["moveGrant"] = json!(self.grant(at, session));
         }
+        if self.take_attack(|a| matches!(a, super::Attack::NoIdentity)).is_some()
+            && let Some(members) = reply.as_object_mut()
+        {
+            members.remove("identity");
+        }
         Ok(Reply::json(200, reply))
     }
 

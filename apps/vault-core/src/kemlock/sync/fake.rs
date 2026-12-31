@@ -135,6 +135,8 @@ pub enum Attack {
     LoginStateGone,
     /// The next combined finish answers an identity its MAC does not prove
     ForeignIdentity,
+    /// The next combined finish answers no identity
+    NoIdentity,
     /// An item is served under another kind
     Relabel { item: String, kind: String },
     /// An item is served as a tombstone that still carries its ciphertext
