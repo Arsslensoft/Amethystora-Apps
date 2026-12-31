@@ -4,7 +4,7 @@
 //! `jti` it has not seen, `ath` on a call with a token, the nonce), tokens bound to the proof key's thumbprint, refresh tokens that
 //! rotate and end the session when one is used twice, OPAQUE (the server half, with the client's suite and context), `items:batch`
 //! (all or none, `expectedRevision`, revision = stored + 1, kind and format never change), the manifest (signature under the
-//! account's own `sig1` key, a counter that only rises) and files (`KMA1`, the announced length).
+//! account's own signing key, a counter that only rises) and files (`KMA1`, the announced length).
 //!
 //! It keeps every request (`seen`), so a test can say what left the machine, and it never opens a socket: it is an `Http`.
 //!
@@ -53,16 +53,23 @@ use zeroize::Zeroizing;
 use crate::kemlock::bundle::Bundle;
 use crate::kemlock::conv::{Owner, OwnerKind, Uuid, b64_decode, b64_encode, item_uuid};
 use crate::kemlock::item::{Kem1Item, WireItem};
-use crate::kemlock::keys::{PrivateKeys, password_wrap_key, user_key, wrap_root_key};
+use crate::kemlock::item_write;
+use crate::kemlock::sig2::Verifies;
+use crate::kemlock::keys::{PrivateKeys, auth_secret, password_wrap_key, user_key, wrap_root_key};
 use crate::kemlock::manifest::{Entry, Manifest};
 use crate::kemlock::master::{DEFAULT_PARAMS, KdfParams};
 use crate::kemlock::opaque::{self, Kernel, Suite};
-use crate::kemlock::{Key, RootKey};
+use crate::kemlock::{Key, RootKey, SecretKey};
 use crate::sync::address::Server;
 use crate::sync::api::{Http, NetFailure, Problem, Request, Response};
 
 use super::account::{self, Account};
 use super::dpop;
+
+mod combined;
+pub use combined::Combined;
+
+use crate::kemlock::device_proof::{self, PURPOSE_REFRESH, PURPOSE_SIGN_IN};
 
 pub const BASE: &str = "https://kemlock.example.test";
 pub const TOTP_CODE: &str = "123456";
@@ -122,6 +129,30 @@ pub enum Attack {
     ManifestMissing,
     /// The manifest is served with a signature that is not the signer's
     ManifestBadSignature,
+    /// The next device proof is found bad
+    DeviceProofInvalid,
+    /// The next combined start is refused as if the server's keys changed
+    SignInKeysChanged,
+    /// The next combined finish finds its login state gone
+    LoginStateGone,
+    /// The next combined finish is refused, as when another device moved the account just before it
+    FinishRefused,
+    /// The next combined finish answers an identity its MAC does not prove
+    ForeignIdentity,
+    /// The next combined finish answers no identity
+    NoIdentity,
+    /// The next write's signature is refused
+    RefuseSignature,
+    /// The next signed write is answered `signature-required`, as if its signature never arrived
+    SignatureUnseen,
+    /// The `signed-writes` route says nothing, while unsigned writes are still refused
+    SignedWritesUnsaid,
+    /// The next commit of a move is made, and its answer is lost on the way
+    CommitAnswerLost,
+    /// Another device's move gets in before the next commit
+    MovedAtCommit,
+    /// Another device moves this account before the next answer about its keys
+    MovedBeforeKeys(String),
     /// An item is served under another kind
     Relabel { item: String, kind: String },
     /// An item is served as a tombstone that still carries its ciphertext
@@ -222,6 +253,8 @@ struct Sess {
     refresh_ok: bool,
     reason: &'static str,
     current_refresh: String,
+    /// The hash of the second device key, once a request that gave tokens showed its proof
+    second: Option<[u8; 32]>,
 }
 
 /// An item as the server keeps it
@@ -264,6 +297,12 @@ pub struct FakeAccount {
     pub kdf: KdfParams,
     pub salt: Vec<u8>,
     record: Option<ServerRegistration<Suite>>,
+    /// The `opaque2` record and its epoch, once the account moved
+    pub record2: Option<(u32, Vec<u8>)>,
+    /// The wrap of the root key from before the move: what a restored server has
+    wrap_before: Option<Vec<u8>>,
+    /// The vault takes signed writes only, as a new account's does
+    pub signed_only: bool,
     /// 0 until the account has Kemlock keys
     pub key_version: u32,
     pub root: Option<RootKey>,
@@ -459,6 +498,12 @@ pub struct FakeKemlock {
     pub real_argon2: bool,
     /// What `GET /kem/v1/config` says instead, for a server that is not one
     pub config_override: Option<(u16, Value)>,
+    /// A server from before signed item writes: no `signed-writes` route, and a write that names its writer is refused
+    pub before_signed_writes: bool,
+    /// The sign-in with either protocol (`combine`); without it the server is from before it
+    combined: Option<Combined>,
+    /// The hash of the second key whose proof the request being answered showed
+    presented: Option<[u8; 32]>,
     attacks: Vec<Attack>,
     /// The cursor the last page with more to come handed out (GoneAfterAPage)
     more_cursor: Option<String>,
@@ -479,7 +524,7 @@ impl FakeKemlock {
             domain: domain.trim_end_matches('/').to_string(),
             listen: domain.trim_end_matches('/').to_string(),
             key_rp_override: None,
-            features: ["opaque", "dpop", "totp", "sync", "live", "manifest", "device-list", "account-keys", "sends"].iter().map(|f| f.to_string()).collect(),
+            features: ["opaque", "dpop", "totp", "sync", "live", "manifest", "device-list", "account-keys", "sends", "client-features"].iter().map(|f| f.to_string()).collect(),
             seen: Vec::new(),
             clock_offset: 0,
             access_ttl: 600,
@@ -489,6 +534,9 @@ impl FakeKemlock {
             down: None,
             real_argon2: false,
             config_override: None,
+            before_signed_writes: false,
+            combined: None,
+            presented: None,
             attacks: Vec::new(),
             more_cursor: None,
             setup: ServerSetup::<Suite>::new(&mut Kernel),
@@ -575,6 +623,9 @@ impl FakeKemlock {
             kdf: DEFAULT_PARAMS,
             salt,
             record: None,
+            signed_only: true,
+            record2: None,
+            wrap_before: None,
             key_version: 0,
             root: None,
             wrapped_root_key: Vec::new(),
@@ -608,6 +659,15 @@ impl FakeKemlock {
 
     /// The same under Argon2id settings of the test's choosing (below the defaults, or above), which prelogin then answers
     pub fn make_account_with(&mut self, email: &str, password: &str, params: KdfParams) -> String {
+        self.register(email, password, params, None)
+    }
+
+    /// An account with a Secret Key, registered over its auth secret and wrapped under its own wrap
+    pub fn make_account_keyed(&mut self, email: &str, password: &str, secret_key: &SecretKey) -> String {
+        self.register(email, password, DEFAULT_PARAMS, Some(secret_key))
+    }
+
+    fn register(&mut self, email: &str, password: &str, params: KdfParams, secret_key: Option<&SecretKey>) -> String {
         let mut account = self.blank(email, password);
         account.kdf = params;
         let master = if self.real_argon2 {
@@ -615,22 +675,35 @@ impl FakeKemlock {
         } else {
             derive(password, &account.salt, &account.kdf).expect("the stand-in derives")
         };
-        let (state, request) = opaque::registration_start(&master).expect("registration starts");
+        let auth = auth_secret(&master, secret_key, &account.salt);
+        let (state, request) = opaque::registration_start(&auth).expect("registration starts");
         let response = ServerRegistration::<Suite>::start(&self.setup, RegistrationRequest::deserialize(&request).expect("a request"), account.email.as_bytes()).expect("the server starts").message;
-        let registered = opaque::registration_finish(state, &master, &response.serialize()).expect("registration finishes");
+        let registered = opaque::registration_finish(state, &auth, &response.serialize()).expect("registration finishes");
         account.record = Some(ServerRegistration::<Suite>::finish(RegistrationUpload::deserialize(&registered.upload).expect("an upload")));
         let root = RootKey::random();
         let private = PrivateKeys::generate();
-        let bundle = Bundle { account_id: account.id, key_version: 1, kx1: private.kx1.public_key(), sig1: private.sig1.public_key() };
+        let bundle = Bundle { account_id: account.id, key_version: 1, kx1: private.kx1.public_key(), signing: private.signing.public_key() };
         account.public_bundle = bundle.to_bytes();
-        account.bundle_signature = bundle.sign(&private.sig1).expect("the bundle signs");
+        account.bundle_signature = bundle.sign(&private.signing).expect("the bundle signs");
         account.sealed_private_keys = private.seal(&user_key(&root), &account.id, 1);
-        account.wrapped_root_key = wrap_root_key(&root, &password_wrap_key(&master, registered.export_key.as_bytes()), &account.id, 1);
+        let wrap = password_wrap_key(&master, secret_key, registered.export_key.as_bytes());
+        account.wrapped_root_key = wrap_root_key(&root, &wrap, &account.id, 1, secret_key);
         account.root = Some(root);
         account.key_version = 1;
         let id = account.id.to_string();
         self.accounts.push(account);
         id
+    }
+
+    /// Other private keys and another bundle under the same root key and key version, as a server restored from a backup may
+    /// hand them out
+    pub fn replace_account_keys(&mut self, email: &str) {
+        let account = self.account_mut(email);
+        let private = PrivateKeys::generate();
+        let bundle = Bundle { account_id: account.id, key_version: account.key_version, kx1: private.kx1.public_key(), signing: private.signing.public_key() };
+        account.public_bundle = bundle.to_bytes();
+        account.bundle_signature = bundle.sign(&private.signing).expect("the bundle signs");
+        account.sealed_private_keys = private.seal(&user_key(account.root.as_ref().expect("a root key")), &account.id, account.key_version);
     }
 
     /// The account's second step is an authenticator that shows `code` now (`TOTP_CODE`): a code is accepted once
@@ -874,9 +947,9 @@ impl FakeKemlock {
     fn issue(&mut self, account: usize, jkt: &str, device: &str) -> Value {
         let mut random = [0u8; 24];
         crate::seal::random(&mut random);
-        let (access, refresh) = (format!("at.{}", b64_encode(&random)), format!("rt.{}", b64_encode(&sha(&random))));
+        let (access, refresh) = (format!("at.{}", b64_encode(&random)), b64_encode(&sha(&random)));
         let session = self.sessions.len();
-        self.sessions.push(Sess { account, device: device.to_string(), jkt: jkt.to_string(), alive: true, refresh_ok: true, reason: "", current_refresh: refresh.clone() });
+        self.sessions.push(Sess { account, device: device.to_string(), jkt: jkt.to_string(), alive: true, refresh_ok: true, reason: "", current_refresh: refresh.clone(), second: self.presented });
         self.access.insert(access.clone(), (session, self.now() + self.access_ttl));
         self.refresh.insert(refresh.clone(), session);
         self.token_object(account, device, &access, &refresh)
@@ -887,10 +960,47 @@ impl FakeKemlock {
                "userId": self.accounts[account].id.to_string(), "deviceId": device, "admin": false})
     }
 
+    /// The server as after a version from before second keys: it looks at none it was given
+    pub fn forget_second_keys(&mut self) {
+        for session in &mut self.sessions {
+            session.second = None;
+        }
+    }
+
+    /// Takes `deviceProof` off a request to a server that keeps second keys, once it checks out. A server that does not list
+    /// them leaves it, and refuses the member as unknown
+    fn take_device_proof(&mut self, request: &mut Request) -> R<()> {
+        self.presented = None;
+        if !self.features.iter().any(|feature| feature == "device-proof-2") {
+            return Ok(());
+        }
+        let Ok(Value::Object(mut body)) = serde_json::from_slice::<Value>(&request.body) else { return Ok(()) };
+        let Some(proof) = body.remove("deviceProof") else { return Ok(()) };
+        let invalid = || Reply::problem(401, "device-proof-invalid", "the device proof does not check out");
+        let (purpose, name) = if request.url.ends_with("/auth/token") {
+            (PURPOSE_REFRESH, "refreshToken")
+        } else {
+            (PURPOSE_SIGN_IN, if body.contains_key("loginState") { "loginState" } else { "challenge" })
+        };
+        let decoded = |value: Option<&Value>| value.and_then(Value::as_str).and_then(|text| b64_decode(text).ok());
+        let (public, signature, subject) = (decoded(proof.get("publicKey")).ok_or_else(invalid)?, decoded(proof.get("signature")).ok_or_else(invalid)?, decoded(body.get(name)).ok_or_else(invalid)?);
+        let header = request.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("dpop")).map(|(_, value)| value.clone()).ok_or_else(invalid)?;
+        if self.take_attack(|a| matches!(a, Attack::DeviceProofInvalid)).is_some() || !device_proof::verify(&public, &device_proof::message(purpose, &header, &subject), &signature) {
+            return Err(invalid());
+        }
+        self.presented = Some(device_proof::key_hash(&public));
+        request.body = Zeroizing::new(serde_json::to_vec(&Value::Object(body)).unwrap_or_default());
+        Ok(())
+    }
+
     fn route(&mut self, request: &Request, rest: &str) -> R<Reply> {
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         if request.body.len() > 2 * 1024 * 1024 && !path.contains("/files/") {
             return Err(Reply::problem(413, "payload-too-large", "the body is over 2 MiB"));
+        }
+        if let Some(rest) = path.strip_prefix("/kem/v2/") {
+            let segments: Vec<&str> = rest.split('/').collect();
+            return self.route_v2(request, path, &segments);
         }
         let Some(kem) = path.strip_prefix("/kem/v1/") else { return Err(Reply::problem(404, "not-found", "no such route")) };
         let segments: Vec<&str> = kem.split('/').collect();
@@ -946,6 +1056,10 @@ impl FakeKemlock {
             ("PUT", ["items", item]) => {
                 let (account, _) = self.authenticate(request, path)?;
                 self.put_item(request, account, item)
+            }
+            ("GET", ["owners", owner, "signed-writes"]) if !self.before_signed_writes => {
+                let (account, _) = self.authenticate(request, path)?;
+                self.signed_writes(account, &decode_percent(owner))
             }
             ("POST", ["items:batch"]) => {
                 let (account, _) = self.authenticate(request, path)?;
@@ -1014,7 +1128,9 @@ impl FakeKemlock {
             _ => None,
         });
         let params = lowered.unwrap_or(params);
-        Ok(Reply::json(200, json!({"kdf": {"memoryKib": params.memory_kib, "iterations": params.iterations, "parallelism": params.parallelism, "salt": b64_encode(&salt)}})))
+        let mut body = json!({"kdf": {"memoryKib": params.memory_kib, "iterations": params.iterations, "parallelism": params.parallelism, "salt": b64_encode(&salt)}});
+        self.combined_prelogin(&mut body, email);
+        Ok(Reply::json(200, body))
     }
 
     fn methods(&mut self, request: &Request) -> R<Reply> {
@@ -1038,7 +1154,7 @@ impl FakeKemlock {
         }
         let ke1 = CredentialRequest::deserialize(&bytes(&body, "request")?).map_err(|_| Reply::bad("not an OPAQUE request"))?;
         let id = opaque::credential_identifier(email);
-        let record = self.find(&id).and_then(|at| self.accounts[at].record.clone());
+        let record = self.find(&id).filter(|at| self.accounts[*at].record2.is_none()).and_then(|at| self.accounts[at].record.clone());
         let params = ServerLoginParameters { context: Some(opaque::CONTEXT), identifiers: Default::default() };
         let started = ServerLogin::start(&mut Kernel, &self.setup, record, ke1, id.as_bytes(), params).map_err(|_| Reply::bad("OPAQUE did not start"))?;
         let mut random = [0u8; 18];
@@ -1051,7 +1167,8 @@ impl FakeKemlock {
 
     fn device_of(&mut self, account: usize, device: &Value) -> R<String> {
         let Value::Object(map) = device else { return Err(Reply::bad("device is an object")) };
-        if let Some(key) = map.keys().find(|key| !["name", "kind", "id", "deviceType"].contains(&key.as_str())) {
+        let says = self.features.iter().any(|f| f == "client-features");
+        if let Some(key) = map.keys().find(|key| !["name", "kind", "id", "deviceType"].contains(&key.as_str()) && !(says && *key == "clientFeatures")) {
             return Err(Reply::bad(&format!("unknown device field `{key}`")));
         }
         let kind = text(map, "kind")?;
@@ -1206,7 +1323,8 @@ impl FakeKemlock {
         self.accounts[at].second_failures = 0;
         let challenge = text(&body, "challenge")?.to_string();
         let device = self.challenges.remove(&challenge).map(|c| c.device).unwrap_or_default();
-        Ok(Reply::json(200, self.issue(at, &jkt, &device)))
+        let tokens = self.issue(at, &jkt, &device);
+        Ok(Reply::json(200, self.after_step(at, &challenge, tokens)))
     }
 
     fn two_factor(&mut self, request: &Request, path: &str, method: &str) -> R<Reply> {
@@ -1240,12 +1358,13 @@ impl FakeKemlock {
         }
         let challenge = text(&body, "challenge")?.to_string();
         let device = self.challenges.remove(&challenge).map(|c| c.device).unwrap_or_default();
-        Ok(Reply::json(200, self.issue(at, &jkt, &device)))
+        let tokens = self.issue(at, &jkt, &device);
+        Ok(Reply::json(200, self.after_step(at, &challenge, tokens)))
     }
 
     fn token(&mut self, request: &Request, path: &str) -> R<Reply> {
         let jkt = self.proof(request, path, None)?;
-        let body = body_of(request, &["grantType", "refreshToken"])?;
+        let body = body_of(request, if self.features.iter().any(|f| f == "client-features") { &["grantType", "refreshToken", "clientFeatures"] } else { &["grantType", "refreshToken"] })?;
         if text(&body, "grantType")? != "refresh_token" {
             return Err(Reply::bad("only refresh_token"));
         }
@@ -1284,7 +1403,13 @@ impl FakeKemlock {
         }
         let mut random = [0u8; 24];
         crate::seal::random(&mut random);
-        let (access, refresh) = (format!("at.{}", b64_encode(&random)), format!("rt.{}", b64_encode(&sha(&random))));
+        let (access, refresh) = (format!("at.{}", b64_encode(&random)), b64_encode(&sha(&random)));
+        // A session with a second key's hash is renewed only with that key's proof
+        match (self.sessions[session].second, self.presented) {
+            (Some(_), None) => return Err(Reply::problem(401, "device-proof-required", "a device proof is needed")),
+            (Some(held), Some(given)) if held != given => return Err(Reply::problem(401, "device-proof-mismatch", "another second key")),
+            _ => self.sessions[session].second = self.presented.or(self.sessions[session].second),
+        }
         self.sessions[session].current_refresh = refresh.clone();
         self.access.insert(access.clone(), (session, self.now() + self.access_ttl));
         self.refresh.insert(refresh.clone(), session);
@@ -1297,13 +1422,15 @@ impl FakeKemlock {
         if account.key_version == 0 {
             return Err(Reply::problem(404, "not-found", "the account has no keys"));
         }
-        Ok(Reply::json(
-            200,
-            json!({"keyVersion": account.key_version,
+        let mut body = json!({"keyVersion": account.key_version,
                    "kdf": {"memoryKib": account.kdf.memory_kib, "iterations": account.kdf.iterations, "parallelism": account.kdf.parallelism, "salt": b64_encode(&account.salt)},
                    "wrappedRootKey": b64_encode(&account.wrapped_root_key), "publicBundle": b64_encode(&account.public_bundle),
-                   "bundleSignature": b64_encode(&account.bundle_signature), "sealedPrivateKeys": b64_encode(&account.sealed_private_keys)}),
-        ))
+                   "bundleSignature": b64_encode(&account.bundle_signature), "sealedPrivateKeys": b64_encode(&account.sealed_private_keys)});
+        if self.combined.is_some() {
+            body["authProtocolVersion"] = json!(if account.record2.is_some() { 2 } else { 1 });
+            body["opaqueEpoch"] = json!(account.record2.as_ref().map_or(1, |(epoch, _)| *epoch));
+        }
+        Ok(Reply::json(200, body))
     }
 
     // --- Items ----------------------------------------------------------------------------------------------------------------
@@ -1437,6 +1564,49 @@ impl FakeKemlock {
         }
     }
 
+    fn signed_writes(&mut self, at: usize, owner: &str) -> R<Reply> {
+        let account = &self.accounts[at];
+        if owner != account.owner().to_string() {
+            return Err(Reply::problem(404, "not-found", "no such owner"));
+        }
+        let required = account.signed_only;
+        if self.take_attack(|a| *a == Attack::SignedWritesUnsaid).is_some() {
+            return Err(Reply::problem(404, "not-found", "no such route"));
+        }
+        Ok(Reply::json(200, json!({"required": required})))
+    }
+
+    /// The writer's signature, as the server checks it (`crypto.md`, "What each party checks"): the signed-in account's, under its
+    /// current key version, over this very write. None only where the account takes unsigned ones
+    fn check_signature(&mut self, at: usize, wire: &WireItem) -> R<()> {
+        let named = wire.writer.is_some() || wire.writer_key_version.is_some() || wire.write_signature.is_some();
+        if self.before_signed_writes {
+            return if named { Err(Reply::bad("unknown field `writer`")) } else { Ok(()) };
+        }
+        let invalid = || Reply::problem(422, "invalid-signature", "not the writer's signature of this write");
+        if named && self.take_attack(|a| *a == Attack::RefuseSignature).is_some() {
+            return Err(invalid());
+        }
+        let required = || Reply::problem(422, "signature-required", "the vault takes signed writes only");
+        if named && self.take_attack(|a| *a == Attack::SignatureUnseen).is_some() {
+            return Err(required());
+        }
+        let account = &self.accounts[at];
+        let (writer, version, signature) = match (&wire.writer, wire.writer_key_version, &wire.write_signature) {
+            (Some(writer), Some(version), Some(signature)) => (writer, version, signature),
+            (None, None, None) if account.signed_only => return Err(required()),
+            (None, None, None) => return Ok(()),
+            _ => return Err(Reply::bad("writer, writerKeyVersion and writeSignature come together or not at all")),
+        };
+        if *writer != account.id.to_string() || version != account.key_version {
+            return Err(invalid());
+        }
+        let bundle = Bundle::parse(&account.public_bundle).map_err(|_| invalid())?;
+        let item = wire.kem1().map_err(|_| invalid())?;
+        let signature = b64_decode(signature).map_err(|_| invalid())?;
+        bundle.signing.check(item_write::CONTEXT, &item_write::statement(&item, &account.id, version, None), &signature).map_err(|_| invalid())
+    }
+
     /// `PUT /items/{id}`: one write, with the revision it replaces in `If-Match`, or `If-None-Match: *` for a new item
     fn put_item(&mut self, request: &Request, at: usize, item: &str) -> R<Reply> {
         let wire: WireItem = serde_json::from_slice(&request.body).map_err(|e| Reply::bad(&format!("the item: {e}")))?;
@@ -1452,6 +1622,7 @@ impl FakeKemlock {
             (None, Some(revision)) => Some(revision.trim_start_matches("W/").trim_matches('"').parse::<u64>().map_err(|_| Reply::bad("If-Match is a revision"))?),
         };
         self.check_write(at, expected, &wire)?;
+        self.check_signature(at, &wire)?;
         let id = self.store(at, wire);
         let item = &self.accounts[at].items[&id];
         let mut value = serde_json::to_value(&item.wire).unwrap_or(Value::Null);
@@ -1491,6 +1662,7 @@ impl FakeKemlock {
         }
         for (expected, wire) in &parsed {
             self.check_write(at, *expected, wire)?;
+            self.check_signature(at, wire)?;
         }
         let mut stored = Vec::new();
         for (_, wire) in parsed {
@@ -1549,7 +1721,7 @@ impl FakeKemlock {
         let (manifest, signature) = (bytes(&body, "manifest")?, bytes(&body, "signature")?);
         let parsed = Bundle::parse(&account.public_bundle)
             .map_err(|_| Reply::bad("the account has no bundle"))
-            .and_then(|bundle| Manifest::parse_signed(&manifest, &signature, &bundle.sig1).map_err(|_| Reply::bad("the manifest or its signature is not good")))?;
+            .and_then(|bundle| Manifest::parse_signed(&manifest, &signature, &bundle.signing).map_err(|_| Reply::bad("the manifest or its signature is not good")))?;
         if parsed.owner != account.owner() {
             return Err(Reply::bad("the manifest is another owner's"));
         }
@@ -1621,12 +1793,21 @@ impl Http for FakeKemlock {
         if let Some(failure) = self.down {
             return Err(failure);
         }
-        let body = String::from_utf8_lossy(&request.body[..request.body.len().min(64 * 1024)]).to_string();
+        let body = String::from_utf8_lossy(&request.body[..request.body.len().min(1024 * 1024)]).to_string();
         self.seen.push(Seen { method: request.method.to_string(), url: request.url.clone(), headers: request.headers.iter().map(|(n, v)| (n.to_ascii_lowercase(), v.clone())).collect(), body });
         let Some(rest) = request.url.strip_prefix(self.listen.as_str()).filter(|rest| rest.starts_with('/')).map(str::to_string) else { return Err(NetFailure::NotAllowed) };
-        let mut reply = match self.route(&request, &rest) {
+        let mut request = request;
+        if rest.ends_with("/account/keys")
+            && let Some(Attack::MovedBeforeKeys(email)) = self.take_attack(|a| matches!(a, Attack::MovedBeforeKeys(_)))
+        {
+            self.move_to_opaque2(&email, None);
+        }
+        let mut reply = match self.take_device_proof(&mut request).and_then(|()| self.route(&request, &rest)) {
             Ok(reply) | Err(reply) => reply,
         };
+        if rest.ends_with("/account/sign-in/commit") && self.take_attack(|a| matches!(a, Attack::CommitAnswerLost)).is_some() {
+            return Err(NetFailure::Timeout);
+        }
         reply.headers.push(("dpop-nonce".into(), self.nonce()));
         reply.headers.push(("date".into(), http_date(self.now())));
         Ok(Response { status: reply.status, body: Zeroizing::new(reply.body), headers: reply.headers })

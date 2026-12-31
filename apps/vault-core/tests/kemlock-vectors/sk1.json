@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "canonical_variant": "  kl1  oooooo oooooo oooooo oooooo o2yfa\n",
+      "checksum_typo": "KL1-0A0000-000000-000000-000000-02YFA",
+      "formatted": "KL1-000000-000000-000000-000000-02YFA",
+      "name": "zero",
+      "secret_key": "00000000000000000000000000000000"
+    },
+    {
+      "canonical_variant": "  kl1  ooog4o r4om3o e2o9l8 5gr38e lywpa\n",
+      "checksum_typo": "KL1-0A0G40-R40M30-E20918-5GR38E-1YWPA",
+      "formatted": "KL1-000G40-R40M30-E20918-5GR38E-1YWPA",
+      "name": "counting",
+      "secret_key": "000102030405060708090a0b0c0d0e0f"
+    },
+    {
+      "canonical_variant": "  kl1  c7w6b3 3te9wj gpe8qh rlqbgz 4orvc\n",
+      "checksum_typo": "KL1-CAW6B3-3TE9WJ-GPE8QH-R1QBGZ-40RVC",
+      "formatted": "KL1-C7W6B3-3TE9WJ-GPE8QH-R1QBGZ-40RVC",
+      "name": "random-1",
+      "secret_key": "61f8658c7a72792859c8bc701bae1f20"
+    },
+    {
+      "canonical_variant": "  kl1  mx9qc4 oa53jv l89cpj z4lo5e n23e2\n",
+      "checksum_typo": "KL1-MA9QC4-0A53JV-189CPJ-Z4105E-N23E2",
+      "formatted": "KL1-MX9QC4-0A53JV-189CPJ-Z4105E-N23E2",
+      "name": "random-2",
+      "secret_key": "a75376100a28e5b0a12cb4be4080aea8"
+    }
+  ],
+  "description": "128-bit client Secret Key encoded as KL1-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXX using unpadded Crockford Base32 over secret_key(16) || SHA-256(\"kemlock/v2/sk-check\" || secret_key)[0..2] plus one zero trailing padding bit.",
+  "format": "sk1",
+  "version": 1
+}

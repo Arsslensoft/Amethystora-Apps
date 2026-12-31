@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! docker network create kemlock-interop
-//! docker run -d --rm --name kemlock-test --network kemlock-interop -e DOMAIN=http://kemlock-test:8080 -e SIGNUPS_ALLOWED=true \
+//! docker run -d --rm --name kemlock-test --network kemlock-interop -e DOMAIN=http://kemlock-test:8080 -e KEMLOCK_SIGNUPS_ALLOWED=true \
 //!   -e KEMLOCK_RATE_SIGN_IN_PER_MINUTE=600 -e KEMLOCK_RATE_REGISTER_PER_HOUR=1000 \
 //!   -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 -e UNAUTHENTICATED_RATELIMIT_SECONDS=1 -e UNAUTHENTICATED_RATELIMIT_MAX_BURST=1000 \
 //!   ghcr.io/arsslensoft/kemlock-server@sha256:efd2f339fd8b3844174e1d8f8c4b2c19af19a696296d58d5ec78e8ae362c6e6d
@@ -38,15 +38,19 @@ use amethystora_vault_core::keys::{self, KeyType};
 use amethystora_vault_core::kemlock::bundle::Bundle;
 use amethystora_vault_core::kemlock::conv::{Owner, Uuid, b64_decode, b64_encode, item_uuid};
 use amethystora_vault_core::kemlock::item::{Kem1Item, WireItem};
-use amethystora_vault_core::kemlock::keys::{PrivateKeys, password_wrap_key, user_key, wrap_root_key};
+use amethystora_vault_core::kemlock::item_write;
+use amethystora_vault_core::kemlock::sig2::Verifies;
+use amethystora_vault_core::kemlock::keys::{PrivateKeys, auth_secret, password_wrap_key, user_key, wrap_root_key};
 use amethystora_vault_core::kemlock::manifest::{Entry, Manifest};
 use amethystora_vault_core::kemlock::master::{self, DEFAULT_PARAMS, KdfParams};
 use amethystora_vault_core::kemlock::opaque;
+use amethystora_vault_core::kemlock::device_proof::SecondKey;
+use amethystora_vault_core::kemlock::secret_key::SecretKey;
 use amethystora_vault_core::kemlock::sync::account::{self, Account as KemAccount};
 use amethystora_vault_core::kemlock::sync::api::{KemApi, Mode};
 use amethystora_vault_core::kemlock::sync::dpop::DpopKey;
 use amethystora_vault_core::kemlock::sync::engine::{self, Input};
-use amethystora_vault_core::kemlock::sync::signin::{self, Attempt, Connected, Step};
+use amethystora_vault_core::kemlock::sync::signin::{self, Attempt, Connected, Memory, Step};
 use amethystora_vault_core::kemlock::sync::word;
 use amethystora_vault_core::kemlock::{Key, RootKey};
 use amethystora_vault_core::protocol::Approval;
@@ -89,7 +93,7 @@ fn container() -> Container {
             let address = format!("http://127.0.0.1:{port}");
             let status = Command::new("docker")
                 .args(["run", "-d", "--rm", "--name", &name, "-p", &format!("127.0.0.1:{port}:8080")])
-                .args(["-e", &format!("DOMAIN={address}"), "-e", "SIGNUPS_ALLOWED=true", "-e", "KEMLOCK_RATE_SIGN_IN_PER_MINUTE=600", "-e", "KEMLOCK_RATE_REGISTER_PER_HOUR=1000"])
+                .args(["-e", &format!("DOMAIN={address}"), "-e", "SIGNUPS_ALLOWED=true", "-e", "KEMLOCK_SIGNUPS_ALLOWED=true", "-e", "KEMLOCK_RATE_SIGN_IN_PER_MINUTE=600", "-e", "KEMLOCK_RATE_REGISTER_PER_HOUR=1000"])
                 .args(["-e", "LOGIN_RATELIMIT_SECONDS=1", "-e", "LOGIN_RATELIMIT_MAX_BURST=1000", "-e", "UNAUTHENTICATED_RATELIMIT_SECONDS=1", "-e", "UNAUTHENTICATED_RATELIMIT_MAX_BURST=1000", IMAGE])
                 .stdout(Stdio::null())
                 .status()
@@ -157,25 +161,32 @@ fn unique_email(name: &str) -> String {
 
 // --- Making accounts --------------------------------------------------------------------------------------------------------
 
-/// A Kemlock-only account, as the Kemlock app makes one (`spec-protocol.md` 2.9), with the real Argon2id
+/// The account's Secret Key: a published test vector. The server takes no new account without one
+fn secret_key() -> SecretKey {
+    SecretKey::parse("KL2-VFE2F-1Q0FE-MZEG6-C4855-ES007-DPP9Y-68D9K-RDFCM-GPCKP-VZ4QX-RZ6VR").expect("a Secret Key")
+}
+
+/// A Kemlock-only account, as the Kemlock app makes one (`spec-protocol.md` 2.9), with the real Argon2id and a Secret Key
 fn register_kemlock(net: &mut Net, server: &Server, email: &str, password: &str) -> String {
     let key = DpopKey::generate();
     let mut api = KemApi::new(net, server, &key);
     let mut salt = [0u8; 16];
     amethystora_vault_core::seal::random(&mut salt);
     let master = master::master_key(password, &salt, &DEFAULT_PARAMS).expect("Argon2id");
-    let (state, request) = opaque::registration_start(&master).expect("registration starts");
+    let secret = secret_key();
+    let auth = auth_secret(&master, Some(&secret), &salt);
+    let (state, request) = opaque::registration_start(&auth).expect("registration starts");
     let start = api.send("POST", "/accounts/register/start", Some(serde_json::to_vec(&json!({"email": email, "request": b64_encode(&request)})).unwrap()), "application/json", Mode::Open, &[]).expect("an answer");
     assert_eq!(start.status, 200, "register/start: {}", String::from_utf8_lossy(&start.body));
     let response = b64_decode(start.json().unwrap()["response"].as_str().unwrap()).unwrap();
-    let registered = opaque::registration_finish(state, &master, &response).expect("registration finishes");
+    let registered = opaque::registration_finish(state, &auth, &response).expect("registration finishes");
     let id = Uuid::random_v4();
     let root = RootKey::random();
     let private = PrivateKeys::generate();
-    let bundle = Bundle { account_id: id, key_version: 1, kx1: private.kx1.public_key(), sig1: private.sig1.public_key() };
-    let signature = bundle.sign(&private.sig1).unwrap();
+    let bundle = Bundle { account_id: id, key_version: 1, kx1: private.kx1.public_key(), signing: private.signing.public_key() };
+    let signature = bundle.sign(&private.signing).unwrap();
     let sealed = private.seal(&user_key(&root), &id, 1);
-    let wrapped = wrap_root_key(&root, &password_wrap_key(&master, registered.export_key.as_bytes()), &id, 1);
+    let wrapped = wrap_root_key(&root, &password_wrap_key(&master, Some(&secret), registered.export_key.as_bytes()), &id, 1, Some(&secret));
     let body = json!({
         "email": email,
         "userId": id.to_string(),
@@ -185,6 +196,7 @@ fn register_kemlock(net: &mut Net, server: &Server, email: &str, password: &str)
         "bundleSignature": b64_encode(&signature),
         "sealedPrivateKeys": b64_encode(&sealed),
         "wrappedRootKey": b64_encode(&wrapped),
+        "secretKeyVersion": 2,
     });
     let finish = api.send("POST", "/accounts/register/finish", Some(serde_json::to_vec(&body).unwrap()), "application/json", Mode::Open, &[]).expect("an answer");
     assert_eq!(finish.status, 201, "register/finish: {}", String::from_utf8_lossy(&finish.body));
@@ -204,16 +216,19 @@ struct Settings<'a> {
 
 fn sign_in(net: &mut Net, server: &Server, email: &str, password: &str, settings: &Settings<'_>) -> Result<Step, Problem> {
     let key = DpopKey::generate();
+    let secret = secret_key();
     let attempt = Attempt {
         server,
         email,
         password,
+        secret_key: Some(&secret),
         confirmed: None,
         second: settings.second.map(|(method, code)| signin::Second { method, code }),
         start: None,
         pinned: None,
         device_id: settings.device_id,
         dpop: &key,
+        memory: &RefCell::new(Memory::default()),
     };
     signin::sign_in(net, &attempt, &derive)
 }
@@ -248,7 +263,8 @@ fn connection_of(done: &Connected, server: &Server, email: &str) -> Connection {
         ca: None,
         pin: None,
         choices: BTreeMap::new(),
-        kinds: BTreeMap::new(),
+        // Keys, certificates and files go only once chosen (`Connection::kind_choice`): the person here has turned them on
+        kinds: amethystora_vault_core::sync::kinds::OFF_BY_DEFAULT.iter().map(|kind| (kind.to_string(), "on".to_string())).collect(),
         last_success_ms: None,
         last: None,
         waiting_since_ms: None,
@@ -277,6 +293,11 @@ impl Client {
 
     fn key(&self) -> DpopKey {
         DpopKey::from_hex(&self.state().dpop_key).unwrap()
+    }
+
+    /// The device's second key, which the server asks a proof of once it holds it
+    fn second(&self) -> Option<SecondKey> {
+        self.state().second().unwrap_or_else(|_| panic!("the second key is lost"))
     }
 
     fn account(&self) -> KemAccount {
@@ -362,8 +383,9 @@ impl Client {
         {
             return access.token.clone();
         }
-        let (server, key) = (self.server(), self.key());
+        let (server, key, second) = (self.server(), self.key(), self.second());
         let mut api = KemApi::new(net, &server, &key);
+        api.second = second;
         let tokens = api.refresh(self.connection.refresh.as_deref().unwrap()).expect("a refresh");
         self.connection.refresh = Some(tokens.refresh.to_string());
         self.access = Some(Access { token: tokens.access.clone(), until_ms: merge::now_ms() + tokens.expires_in * 1000 });
@@ -373,8 +395,9 @@ impl Client {
     /// A call of the test's own on this device's session
     fn with_api<R>(&mut self, net: &mut Net, call: impl FnOnce(&mut KemApi<'_>) -> R) -> R {
         let token = self.token(net);
-        let (server, key) = (self.server(), self.key());
+        let (server, key, second) = (self.server(), self.key(), self.second());
         let mut api = KemApi::new(net, &server, &key);
+        api.second = second;
         api.access = Some(token);
         call(&mut api)
     }
@@ -528,6 +551,17 @@ fn plain_of(client: &Client, wire: &WireItem) -> Value {
     serde_json::from_slice(&json).expect("JSON")
 }
 
+/// Every item the server serves names the account as its writer and carries its signature of that very revision
+fn assert_signed(client: &Client, items: &[WireItem]) {
+    let account = client.account();
+    for wire in items {
+        assert_eq!((wire.writer.as_deref(), wire.writer_key_version), (Some(account.id.to_string().as_str()), Some(account.key_version)), "{wire:?}");
+        let signature = b64_decode(wire.write_signature.as_deref().expect("a signature")).unwrap();
+        let statement = item_write::statement(&wire.kem1().expect("a kem1 item"), &account.id, account.key_version, None);
+        account.sig_public.check(item_write::CONTEXT, &statement, &signature).unwrap_or_else(|e| panic!("{wire:?}: {e}"));
+    }
+}
+
 fn server_id(client: &Client, vault_id: &str) -> String {
     item_uuid(&Owner::user(client.account().id), vault_id).to_string()
 }
@@ -598,7 +632,13 @@ fn scenario(net: &mut Net, server: &Server, email: &str, first: &mut Client, ids
     assert_eq!(uploads_before_batch, 2, "the two files are uploaded before the notes that name them: {paths:?}");
     assert_eq!(paths.iter().filter(|p| p.starts_with("POST ") && p.ends_with("/files")).count(), 2, "{paths:?}");
 
+    // The server takes signed writes only for this account, and every item it took is signed
+    let path = format!("/owners/{}/signed-writes", Owner::user(first.account().id));
+    let answer = first.with_api(net, |api| api.authed("GET", &path, None)).expect("an answer");
+    assert_eq!(answer.json().expect("JSON")["required"], true, "a new account takes signed writes only");
+
     let items = server_items(net, first);
+    assert_signed(first, &items);
     for (_, vault_id, kind) in expected_kinds(ids) {
         let wire = find(&items, &server_id(first, vault_id));
         assert_eq!((wire.kind.as_str(), wire.format.as_str(), wire.revision, wire.key_version, wire.deleted), (kind, "kem1", 1, 1, false), "{vault_id}");
@@ -686,6 +726,7 @@ fn scenario(net: &mut Net, server: &Server, email: &str, first: &mut Client, ids
     assert_eq!(outcome.report.conflicts, 1);
     let wire = find(&server_items(net, &mut second), &id).clone();
     assert_eq!(wire.revision, 4);
+    assert_signed(&second, std::slice::from_ref(&wire));
     let plain = plain_of(&second, &wire);
     assert_eq!(plain["password"], "pB", "the later change wins as a whole");
     assert!(plain["previousPasswords"].as_array().unwrap().iter().any(|old| old["password"] == "pA"), "nothing is lost: {plain}");
@@ -700,6 +741,7 @@ fn scenario(net: &mut Net, server: &Server, email: &str, first: &mut Client, ids
     let items = server_items(net, first);
     let tomb = find(&items, &server_id(first, ids.account));
     assert!(tomb.deleted && tomb.ciphertext.is_none() && tomb.kind == "otp" && tomb.revision == 2, "{tomb:?}");
+    assert_signed(first, std::slice::from_ref(tomb));
     let manifest = server_manifest(net, first).unwrap();
     assert!(manifest.entries.iter().any(|entry| entry.item_id.to_string() == tomb.id && entry.deleted && entry.ciphertext_hash == [0u8; 32]));
     let outcome = second.sync(net);
@@ -712,7 +754,8 @@ fn scenario(net: &mut Net, server: &Server, email: &str, first: &mut Client, ids
     let owner = Owner::user(account.id);
     let planted_id = Uuid::parse(ids.other).unwrap();
     let plain = json!({"id": ids.other, "name": "Router", "username": "admin", "password": "r0uter-pass", "websites": ["192.168.1.1"], "note": "from the Kemlock app", "addedAt": 1_761_000_000_000i64, "updatedAt": 1_761_000_000_000i64});
-    let sealed = Kem1Item::seal(&account.item_wrap, account.key_version, planted_id, owner, "login", 1, &serde_json::to_vec(&plain).unwrap()).unwrap().to_wire();
+    let sealed = Kem1Item::seal(&account.item_wrap, account.key_version, planted_id, owner, "login", 1, &serde_json::to_vec(&plain).unwrap()).unwrap();
+    let sealed = item_write::signed(&sealed, &account.id, account.key_version, &account.sig_private).unwrap();
     let batch = first.with_api(net, |api| api.batch(&[(None, &sealed)])).expect("a token");
     assert!(batch.is_ok(), "{batch:?}");
     kemlock_app_signs(net, first);
@@ -745,20 +788,27 @@ fn scenario(net: &mut Net, server: &Server, email: &str, first: &mut Client, ids
     assert_ne!(kept, old_refresh, "the refresh token rotated");
     assert_eq!(Some(&kept), first.connection.refresh.as_ref());
     let seen = log_since(before);
-    assert_eq!(seen[0].1, "/kem/v1/auth/token", "{seen:?}");
+    // The server's features are read first, with no token: a refresh says what this vault can do to a server that lists it
+    assert_eq!((seen[0].1.as_str(), seen[1].1.as_str()), ("/kem/v1/config", "/kem/v1/auth/token"), "{seen:?}");
     let first_token_call = seen.iter().position(|(_, path, status, _)| path == "/kem/v1/auth/token" && *status == 200).unwrap();
     assert!(at - before > first_token_call, "the token was kept after its answer came");
     assert!(seen.len() > at - before, "and before the next request");
     assert!(seen[at - before..].iter().all(|(_, path, _, _)| path != "/kem/v1/auth/token"));
-    // The old one is spent: a device that used it again would end its session
+    // The old one is spent. Its own device gets the same successor for a minute, in case the answer was lost; a copy of it under
+    // another key ends the session
     let done = connected(sign_in(net, server, email, PASSWORD, &Settings { device_id: None, second: None }));
     let mut third = Client::from(&done, server, email);
     let spent = third.connection.refresh.clone().unwrap();
     third.access = None;
     assert_clean(&third.sync(net), "a third device's first run, which refreshes");
-    let (server3, key3) = (third.server(), third.key());
+    let (server3, key3, second_key) = (third.server(), third.key(), third.second());
     let mut api = KemApi::new(net, &server3, &key3);
-    assert_eq!(api.refresh(&spent).err(), Some(Problem::Kemlock(word::SESSION_ENDED)), "a refresh token used twice ends the session");
+    api.second = second_key.clone();
+    assert_eq!(api.refresh(&spent).map(|tokens| tokens.refresh).ok(), third.connection.refresh.clone().map(Into::into), "its own device, at once");
+    let other_key = DpopKey::generate();
+    let mut api = KemApi::new(net, &server3, &other_key);
+    api.second = second_key;
+    assert_eq!(api.refresh(&spent).err(), Some(Problem::Kemlock(word::SESSION_ENDED)), "a used refresh token under another key ends the session");
 
     // --- The devices: ours is "Amethystora Vault" of kind amethystora, and a spent session is gone for the others
     let devices = first.with_api(net, |api| api.devices()).expect("a token");
@@ -772,8 +822,9 @@ fn scenario(net: &mut Net, server: &Server, email: &str, first: &mut Client, ids
     second.with_api(net, |api| api.sign_out(&device)).expect("signed out");
     let devices = first.with_api(net, |api| api.devices()).expect("a token");
     assert!(!devices["devices"].as_array().unwrap().iter().any(|d| d["id"] == device.as_str()), "the signed-out device is still listed");
-    let (server2, key2) = (second.server(), second.key());
+    let (server2, key2, second_key) = (second.server(), second.key(), second.second());
     let mut api = KemApi::new(net, &server2, &key2);
+    api.second = second_key;
     assert!(api.refresh(&refresh).is_err(), "a signed-out device's refresh token still works");
 }
 

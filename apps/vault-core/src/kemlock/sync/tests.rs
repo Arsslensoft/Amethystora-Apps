@@ -4,6 +4,7 @@
 //! the way the service applies a run's groups (`tests/common.rs`).
 
 mod attacks;
+mod combined;
 mod common;
 mod discovery;
 mod dpop_tokens;

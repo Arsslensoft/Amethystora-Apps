@@ -5,6 +5,7 @@
 //! Everything else is `sync.rs`'s: the hub that says when a run starts, the thread it runs on, the slices its result is put in
 //! place in. A Kemlock run is the same `Outcome`, with a little more for the connection to keep (`News`).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -22,8 +23,8 @@ use amethystora_vault_core::kemlock::conv::b64_encode;
 use amethystora_vault_core::kemlock::master::KdfParams;
 use amethystora_vault_core::kemlock::sync::api::KemApi;
 use amethystora_vault_core::kemlock::sync::dpop::DpopKey;
-use amethystora_vault_core::kemlock::sync::signin::{self, Attempt as SignIn, Connected, Pending, Prompt, Second, Start, Step};
-use amethystora_vault_core::kemlock::Key;
+use amethystora_vault_core::kemlock::sync::signin::{self, Attempt as SignIn, Connected, Memory, Pending, Prompt, Second, Start, Step};
+use amethystora_vault_core::kemlock::{Key, SecretKey};
 use amethystora_vault_core::sync::address::Server;
 use amethystora_vault_core::sync::api::{Http, KdfProblem, Problem};
 use amethystora_vault_core::sync::merge::{Access, Connection};
@@ -150,6 +151,8 @@ pub struct KemAttempt<'a> {
     pub server: &'a Server,
     pub email: &'a str,
     pub password: &'a str,
+    /// Typed now, or kept by the connection that is signed in to again
+    pub secret_key: Option<&'a SecretKey>,
     pub confirmed: Option<u32>,
     pub second: Option<(&'static str, &'a str)>,
     /// A second step that starts with a request of the server: the email's code, a security key's request
@@ -158,6 +161,8 @@ pub struct KemAttempt<'a> {
     pub device_id: Option<&'a str>,
     /// What a login kept while the email's code was typed
     pub pending: Option<Box<Pending>>,
+    /// What the vault remembers of this server and account, updated as the sign-in learns it
+    pub memory: &'a RefCell<Memory>,
 }
 
 pub enum KemStep {
@@ -182,12 +187,14 @@ pub fn connect(http: &mut dyn Http, attempt: KemAttempt<'_>, exe: &Path) -> KemS
                 server: attempt.server,
                 email: attempt.email,
                 password: attempt.password,
+                secret_key: attempt.secret_key,
                 confirmed: attempt.confirmed,
                 second: attempt.second.map(|(method, code)| Second { method, code }),
                 start: attempt.start,
                 pinned: attempt.pinned,
                 device_id: attempt.device_id,
                 dpop: &dpop,
+                memory: attempt.memory,
             };
             signin::sign_in(http, &sign, &derive)
         }
@@ -245,6 +252,7 @@ pub fn sign_out(http: &mut dyn Http, connection: &Connection) {
     let Some(key) = DpopKey::from_hex(&state.dpop_key) else { return };
     let server = connection.server();
     let mut api = KemApi::new(http, &server, &key);
+    api.second = state.second().ok().flatten();
     let Some(refresh) = connection.refresh.as_deref() else { return };
     let Ok(tokens) = api.refresh(refresh) else { return };
     api.access = Some(tokens.access);

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use crate::items::{Account, BackupCode, BackupService, OtpKind, Password, Secret};
 use crate::keys::{self, KeyType};
 use crate::protocol::Approval;
+use crate::kemlock::SecretKey;
 use crate::kemlock::master::KdfParams;
 use crate::sync::address::Server;
 use crate::sync::api::Problem;
@@ -21,7 +22,7 @@ use crate::kemlock::sync::api::unix_now;
 use crate::kemlock::sync::dpop::DpopKey;
 use crate::kemlock::sync::engine::{self, Input};
 use crate::kemlock::sync::fake::{self, FakeKemlock};
-use crate::kemlock::sync::signin::{self, Attempt, Connected, Second, Start, Step};
+use crate::kemlock::sync::signin::{self, Attempt, Connected, Memory, Second, Start, Step};
 
 pub const EMAIL: &str = "sam@example.test";
 pub const PASSWORD: &str = "a master password for tests";
@@ -39,6 +40,7 @@ pub fn server() -> FakeKemlock {
 /// What a test changes in an attempt: owned, so that a closure may name a code or an id that lives in the test
 #[derive(Default)]
 pub struct Tweak {
+    pub secret_key: Option<SecretKey>,
     pub confirmed: Option<u32>,
     pub second: Option<(String, String)>,
     pub send_email: bool,
@@ -46,6 +48,8 @@ pub struct Tweak {
     pub start: Option<Start>,
     pub pinned: Option<KdfParams>,
     pub device_id: Option<String>,
+    /// What is remembered of the server and account: nothing, unless a test says so
+    pub memory: RefCell<Memory>,
 }
 
 impl Tweak {
@@ -54,12 +58,14 @@ impl Tweak {
             server,
             email,
             password,
+            secret_key: self.secret_key.as_ref(),
             confirmed: self.confirmed,
             second: self.second.as_ref().map(|(method, code)| Second { method, code }),
             start: self.start.or(self.send_email.then_some(Start::Email)),
             pinned: self.pinned,
             device_id: self.device_id.as_deref(),
             dpop: key,
+            memory: &self.memory,
         }
     }
 }

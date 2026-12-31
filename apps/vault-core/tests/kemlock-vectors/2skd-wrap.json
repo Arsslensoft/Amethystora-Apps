@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "aad": "6b656d6c6f636b2f76322f726f6f742d77726170c90b1b2ddab5f6621b8a17e95fd9789700000001",
+      "account_id": "c90b1b2ddab5f6621b8a17e95fd97897",
+      "auth_secret": "4e3f0a92aa8d5c6d3ec814edd6b1709aa2cfea59ea2d58125912343879f73014",
+      "export_key": "e96bcc1bc927f09ebafe0eac8d82140132f491e673c5961abb1dfe542c9725155c8fd98e80a4ea42442cf415fa3a87902a2c4a72a172cd8356c918a21c8d5ef8",
+      "key_version": 1,
+      "name": "key-version-1",
+      "password_key": "a04d01c759ba0824b8f30bdc62dbc300d5b497b94c9e78810e7c82abf7442fb4",
+      "root_key": "7d8be0e30537fda14d988d5c8ea301bd6ed357fdf7f237b3794b8478f2e6a6a46197f06e3f8e59392a880a0438ecc156fd1862c2fea9748376ce2df1f57b5d7d",
+      "salt": "ee9ddca7d181897f20290fa1175f9450",
+      "secret_key": "0596a5524ffb3b005d1a6b0f841a4871",
+      "wrap_key": "268d91fafd6148b90ccb3c46ed0f50114a2abab1a5eb7a12e65ea0c619777ad7",
+      "wrapped": "458841abfa04681f26198d4abf90e51a43dcad25fdcb3677a96c7c45268e3d03f11b3cca94a6d7880d7cb8009914c8ad2fc42101677a2e2e4a7e239c558ad4fa6c84d4b06836108dbdf2d0edf7368581408d95e9eaf6ca325f794801"
+    },
+    {
+      "aad": "6b656d6c6f636b2f76322f726f6f742d77726170f1d8c903befe3426416dc53aa3d4bb3c00000002",
+      "account_id": "f1d8c903befe3426416dc53aa3d4bb3c",
+      "auth_secret": "05ced8f93efa16231ebf527bb74f307aeb58fb8e65cdcf8d7ce76b0842eb187a",
+      "export_key": "68f53b645697ff02a47960e3e2f637c9c20ef93469571cf4b9fdba357562075e22ebb50955f12c17308afc11fa0011d51dac1bffcd031019910144e078781239",
+      "key_version": 2,
+      "name": "key-version-2",
+      "password_key": "a546a2a7c5f646d2267baa556c71a2bfbe6e7eb0ae5eeb9333e2ef9a2b3819df",
+      "root_key": "9b5de3e7cc03652f5f255957b4dac15014d6ea21ef26c0d6d32ee6ffe93451746e4309eb6fb0efd91ff3808b35a9a019c89dff99e0714cf1f13ff72b71b29c93",
+      "salt": "d78947511f4ed46d9351aeaac8bcd507",
+      "secret_key": "2da3bc2a3b5becea8d0ac63776bcd124",
+      "wrap_key": "6812ca0c6154e01d3055fa6697aac2322eedc07801b38cac7f2654476be73a9b",
+      "wrapped": "6745f5aa877202215d38a21643eccfa752ab5a55bc67d45cc72a934d38975e4d8ffd454c209f3664ae514874161f78e567629352fdf5f251a1dabd00707694eca9bb9cf53102a89b3c7b045f3ea30ba207e89dd37aa930ca8cbca9e2"
+    }
+  ],
+  "description": "auth_secret = HKDF-SHA256(ikm = password_key || secret_key, salt = salt, info = \"kemlock/v2/2skd-auth\", L = 32); wrap_key = HKDF-SHA256(ikm = password_key || secret_key || export_key, salt = absent, info = \"kemlock/v2/password-wrap\", L = 32); aad = \"kemlock/v2/root-wrap\" || account_id || u32be(key_version); wrapped = nonce(12) || AES-256-GCM(wrap_key, nonce, root_key, aad).",
+  "format": "2skd-wrap",
+  "version": 1
+}

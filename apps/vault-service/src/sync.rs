@@ -13,7 +13,8 @@
 //! root key, and one link for each of the server's items are items of the vault, service-only like a data key.
 
 use std::any::Any;
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -29,6 +30,8 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use amethystora_vault_core::items::KIND_SETTINGS;
+use amethystora_vault_core::kemlock::SecretKey;
+use amethystora_vault_core::kemlock::conv::b64_decode;
 use amethystora_vault_core::protocol::{Approval, Refusal, Request};
 use amethystora_vault_core::reports::settings::{self as report_settings, ReportSettings};
 use amethystora_vault_core::store::{BatchItem, BatchWriter, Store, Trouble};
@@ -36,6 +39,7 @@ use amethystora_vault_core::sync::address::Server;
 use amethystora_vault_core::sync::api::{self, Http, KdfProblem, NetFailure, Problem, Request as HttpRequest, Response, MOST_BODY};
 use amethystora_vault_core::sync::convert::{CertFacts, Convert, KeyRead, SshForms};
 use amethystora_vault_core::kemlock::sync::moving::crypto::{self, Kdf};
+use amethystora_vault_core::kemlock::sync::signin::{KeyMark, Memory};
 use amethystora_vault_core::sync::kinds;
 use amethystora_vault_core::sync::map::{self, Local};
 use amethystora_vault_core::sync::merge::{self, Access, Connection, Group, Link, Outcome, CONNECTION_ID, KIND_CONNECTION, KIND_LINK};
@@ -368,6 +372,12 @@ struct Approved {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
     Connect,
+    /// A connection that also forgets that the account used the stronger sign-in
+    Restored,
+    /// A connection that also forgets the server's identity
+    SetUpAgain,
+    /// A connection that also accepts older keys than this vault has seen
+    OlderKeys,
     Move,
 }
 
@@ -651,6 +661,167 @@ pub(crate) fn save_connection(store: &mut Store, connection: &Connection) -> Res
     store.put(KIND_CONNECTION, CONNECTION_ID, "account", &Value::Null, Approval::Never, &value).map(|_| ())
 }
 
+/// Gives a connection made before there was a second device key its own, saved before a run can send it: a key that could not be
+/// saved is not used
+pub(crate) fn keep_second_key(store: &mut Store, connection: &mut Connection) {
+    if connection.kemlock.make_second() && save_connection(store, connection).is_err() {
+        connection.kemlock.second_key = None;
+    }
+}
+
+/// The accounts a Secret Key was used for from this vault: a list of addresses and emails, and no key. It is an item of its own, so
+/// that it stays when the connection goes, and of the connection's kind, so that no program reads, sets or removes it.
+const KEY_USED_ID: &str = "secret-key-used";
+
+/// A server's address, the same however it was typed
+fn server_name(address: &str) -> String {
+    match amethystora_vault_core::sync::address::split_url(address) {
+        Some((scheme, host, port, path)) => format!("{scheme}://{}:{port}{}", host.trim_end_matches('.'), path.trim_end_matches('/')),
+        None => address.to_string(),
+    }
+}
+
+/// An account as that list names it, the same however its address and email were typed
+fn account_name(address: &str, email: &str) -> Value {
+    json!({"address": server_name(address), "email": crypto::normalize_email(email)})
+}
+
+/// A list that is there and cannot be read is a trouble, never an empty one
+fn keyed_accounts(store: &mut Store) -> Result<Vec<Value>, Trouble> {
+    if store.entry(KIND_CONNECTION, KEY_USED_ID).is_none() {
+        return Ok(Vec::new());
+    }
+    store.get(KIND_CONNECTION, KEY_USED_ID)?.as_array().cloned().ok_or(Trouble::Damaged)
+}
+
+fn note_key_used(store: &mut Store, address: &str, email: &str) -> Result<(), Trouble> {
+    let mut accounts = keyed_accounts(store)?;
+    let account = account_name(address, email);
+    if accounts.contains(&account) {
+        return Ok(());
+    }
+    accounts.push(account);
+    store.put(KIND_CONNECTION, KEY_USED_ID, KEY_USED_ID, &Value::Null, Approval::Never, &Value::Array(accounts)).map(|_| ())
+}
+
+/// What this vault remembers of the servers and accounts it signed in to: each server's identity key, whether an account used
+/// the stronger sign-in and keys, and the newest keys seen of each account. Nothing secret, an item of its own like the list
+/// above, so that it outlives the connection: nothing takes any of it away but the person.
+const MEMORY_ID: &str = "server-memory";
+
+#[derive(Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Memories {
+    #[serde(default)]
+    servers: BTreeMap<String, String>,
+    #[serde(default)]
+    accounts: Vec<AccountMemory>,
+    /// By account id, so that the same account at another address of its server is held to them too
+    #[serde(default)]
+    keys: BTreeMap<String, KeyMark>,
+}
+
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct AccountMemory {
+    account: Value,
+    #[serde(default)]
+    strong: bool,
+    #[serde(default)]
+    sig2: bool,
+}
+
+/// A memory that is there and cannot be read is a trouble, never an empty one
+fn memories(store: &mut Store) -> Result<Memories, Trouble> {
+    if store.entry(KIND_CONNECTION, MEMORY_ID).is_none() {
+        return Ok(Memories::default());
+    }
+    serde_json::from_value(store.get(KIND_CONNECTION, MEMORY_ID)?).map_err(|_| Trouble::Damaged)
+}
+
+fn keep_memories(store: &mut Store, memories: &Memories) -> Result<(), Trouble> {
+    let value = serde_json::to_value(memories).map_err(|_| Trouble::Disk)?;
+    store.put(KIND_CONNECTION, MEMORY_ID, MEMORY_ID, &Value::Null, Approval::Never, &value).map(|_| ())
+}
+
+/// The keys a connection was made with, under its account's id. A connection from before keys were remembered has no other record
+/// of them
+fn connection_keys(connection: &Connection) -> Option<(String, KeyMark)> {
+    let bundle = b64_decode(&connection.kemlock.public_bundle).ok()?;
+    Some((connection.user_id.to_ascii_lowercase(), KeyMark::of(connection.kemlock.key_version, &bundle)))
+}
+
+/// Remembers a connection's keys before it goes, where nothing is remembered of its account's
+fn keep_connection_keys(store: &mut Store, connection: &Connection) -> Result<(), Trouble> {
+    let mut held = memories(store)?;
+    match connection_keys(connection) {
+        Some((account, mark)) if !held.keys.contains_key(&account) => {
+            held.keys.insert(account, mark);
+            keep_memories(store, &held)
+        }
+        _ => Ok(()),
+    }
+}
+
+fn recall(store: &mut Store, address: &str, email: &str) -> Result<Memory, Trouble> {
+    let held = memories(store)?;
+    let account = account_name(address, email);
+    let of = held.accounts.iter().find(|have| have.account == account);
+    Ok(Memory { identity: held.servers.get(&server_name(address)).cloned(), strong: of.is_some_and(|have| have.strong), sig2: of.is_some_and(|have| have.sig2), keys: held.keys.clone(), older_keys_accepted: false })
+}
+
+/// Adds what a sign-in learned. It never takes anything away and never puts another identity over one that is held; keys go
+/// back to older ones only when the person chose that
+fn remember(store: &mut Store, address: &str, email: &str, memory: &Memory) -> Result<(), Trouble> {
+    let mut held = memories(store)?;
+    let before = serde_json::to_value(&held).map_err(|_| Trouble::Disk)?;
+    if let Some(identity) = &memory.identity {
+        held.servers.entry(server_name(address)).or_insert_with(|| identity.clone());
+    }
+    for (account, mark) in &memory.keys {
+        if memory.older_keys_accepted || held.keys.get(account).is_none_or(|newest| mark.version > newest.version) {
+            held.keys.insert(account.clone(), mark.clone());
+        }
+    }
+    if memory.strong || memory.sig2 || memory.older_keys_accepted {
+        let account = account_name(address, email);
+        let at = held.accounts.iter().position(|have| have.account == account).unwrap_or_else(|| {
+            held.accounts.push(AccountMemory { account, strong: false, sig2: false });
+            held.accounts.len() - 1
+        });
+        held.accounts[at].strong |= memory.strong;
+        held.accounts[at].sig2 = memory.sig2 || (held.accounts[at].sig2 && !memory.older_keys_accepted);
+    }
+    if serde_json::to_value(&held).map_err(|_| Trouble::Disk)? == before {
+        return Ok(());
+    }
+    keep_memories(store, &held)
+}
+
+/// "Server was restored": this account's proof that it used the stronger sign-in, and that it has a Secret Key, both go. The
+/// server's identity key and the key a connection holds stay.
+fn forget_proof(store: &mut Store, address: &str, email: &str) -> Result<(), Trouble> {
+    let account = account_name(address, email);
+    let mut held = memories(store)?;
+    if let Some(have) = held.accounts.iter_mut().find(|have| have.account == account && have.strong) {
+        have.strong = false;
+        keep_memories(store, &held)?;
+    }
+    let mut keyed = keyed_accounts(store)?;
+    if keyed.contains(&account) {
+        keyed.retain(|have| *have != account);
+        store.put(KIND_CONNECTION, KEY_USED_ID, KEY_USED_ID, &Value::Null, Approval::Never, &Value::Array(keyed))?;
+    }
+    Ok(())
+}
+
+/// "This server was set up again": the identity key kept for this address goes, for every account on it, and nothing else
+fn forget_identity(store: &mut Store, address: &str) -> Result<(), Trouble> {
+    let mut held = memories(store)?;
+    if held.servers.remove(&server_name(address)).is_some() {
+        keep_memories(store, &held)?;
+    }
+    Ok(())
+}
+
 /// The reports' settings written before a server was connected are an item under the vault's own id, which sync would send as a second
 /// `settings` item beside the account's. Once a connection exists they are merged, field by field as the contract says, into the
 /// account's item, and the vault's own is taken away. Nothing is changed when the account's item and the vault's are one, or the vault
@@ -794,6 +965,7 @@ fn prepare_run(service: &mut Service, uid: u32, manual: bool, accept: bool) -> R
     let Some(store) = service.first_open(uid) else { return Err(Refusal::Closed) };
     let Some(mut connection) = load_connection(store) else { return Err(Refusal::Refused) };
     apply_kept(&persists, uid, store, &mut connection);
+    keep_second_key(store, &mut connection);
     adopt_local_settings(store, &connection);
     let Gathered { links, locals, unreadable, links_unreadable } = gather(store, &connection);
     let writer = store.batch_writer();
@@ -1176,6 +1348,8 @@ struct Attempt {
     server: Server,
     email: String,
     password: Zeroizing<Vec<u8>>,
+    /// The account's Secret Key, when the person typed one (a Kemlock sign-in only)
+    secret_key: Option<SecretKey>,
     confirmed: Option<u32>,
     /// A second step: its provider number and the code
     two_factor: Option<(u8, Zeroizing<String>)>,
@@ -1189,6 +1363,11 @@ struct Attempt {
     ca: Option<String>,
     pin: Option<String>,
     reconnect: bool,
+    /// The person said the server was restored from a backup, or set up again
+    restored: bool,
+    set_up_again: bool,
+    /// The person chose to go on with older keys than this vault has seen
+    older_keys: bool,
 }
 
 fn attempt(body: &Value) -> Result<Attempt, Value> {
@@ -1196,6 +1375,15 @@ fn attempt(body: &Value) -> Result<Attempt, Value> {
     let server = Server::from_address(text(body, "address", 300).ok_or_else(bad)?).map_err(|why| refused(why.name()))?;
     let email = text(body, "email", 254).filter(|email| email.contains('@')).ok_or_else(bad)?.to_string();
     let password = body.get("secret").and_then(Value::as_str).and_then(|secret| base64::engine::general_purpose::STANDARD.decode(secret).ok()).filter(|secret| !secret.is_empty() && secret.len() <= 1024).ok_or_else(bad)?;
+    // Read here, so that a mistyped key is refused before anybody is asked and before anything is sent. The refusal does not
+    // repeat what was typed
+    let secret_key = match body.get("secret_key") {
+        None | Some(Value::Null) => None,
+        Some(given) => {
+            let typed = given.as_str().and_then(|given| base64::engine::general_purpose::STANDARD.decode(given).ok()).map(Zeroizing::new).filter(|typed| typed.len() <= 256).ok_or_else(bad)?;
+            Some(std::str::from_utf8(&typed).ok().and_then(|typed| SecretKey::parse(typed).ok()).ok_or_else(|| refused("secret-key-invalid"))?)
+        }
+    };
     let confirmed = body.get("confirm_kdf").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
     let two_factor = match body.get("two_factor") {
         None | Some(Value::Null) => None,
@@ -1225,6 +1413,7 @@ fn attempt(body: &Value) -> Result<Attempt, Value> {
         server,
         email: crypto::normalize_email(&email),
         password: Zeroizing::new(password),
+        secret_key,
         confirmed,
         two_factor,
         new_device,
@@ -1238,6 +1427,9 @@ fn attempt(body: &Value) -> Result<Attempt, Value> {
         ca,
         pin,
         reconnect: body.get("reconnect") == Some(&json!(true)),
+        restored: body.get("server_restored") == Some(&json!(true)),
+        set_up_again: body.get("server_set_up_again") == Some(&json!(true)),
+        older_keys: body.get("older_keys_accepted") == Some(&json!(true)),
     })
 }
 
@@ -1273,15 +1465,30 @@ fn connect_next(service: &mut Service, peer: &Rc<Peer>, body: &Value) -> Next {
             return Ok(Next::Answer(refused("already-connected")));
         }
         let (address, email, pin) = (attempt.server.address.clone(), attempt.email.clone(), attempt.pin.clone());
-        if service.sync.approved(peer, Op::Connect, &address, &email, pin.as_deref()) {
+        // One question a yes: each of these weakens something else
+        let op = match (attempt.restored, attempt.set_up_again, attempt.older_keys) {
+            (false, false, false) => Op::Connect,
+            (true, false, false) => Op::Restored,
+            (false, true, false) => Op::SetUpAgain,
+            (false, false, true) => Op::OlderKeys,
+            _ => return Ok(Next::refuse(Refusal::BadRequest)),
+        };
+        if service.sync.approved(peer, op, &address, &email, pin.as_deref()) {
             return Ok(start_connect(service, peer, attempt));
         }
         let (message, item) = match &pin {
             Some(pin) => (say::SYNC_CONNECT_CA, format!("{} ({}), SHA-256 {}", api::clean(&address), api::clean(&email), pin)),
             None => (say::SYNC_CONNECT, format!("{} ({})", api::clean(&address), api::clean(&email))),
         };
+        // What weakens the protection is what the question is about
+        let message = match op {
+            Op::Restored => say::SYNC_RESTORED,
+            Op::SetUpAgain => say::SYNC_SET_UP_AGAIN,
+            Op::OlderKeys => say::SYNC_OLDER_KEYS,
+            _ => message,
+        };
         Ok(Next::approve(Action::Open, message, &item, move |service, peer| {
-            service.sync.approve(peer, Op::Connect, &address, &email, pin.as_deref());
+            service.sync.approve(peer, op, &address, &email, pin.as_deref());
             start_connect(service, peer, attempt)
         }))
     })())
@@ -1296,6 +1503,42 @@ fn start_connect(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Ne
         if old.is_some() && !attempt.reconnect {
             return Ok(Next::Answer(refused("already-connected")));
         }
+        let Some(store) = service.first_open(uid) else { return Err(Refusal::Closed) };
+        let forgot = if attempt.restored {
+            forget_proof(store, &attempt.server.address, &attempt.email)
+        } else if attempt.set_up_again {
+            forget_identity(store, &attempt.server.address)
+        } else {
+            Ok(())
+        };
+        if let Err(trouble) = forgot {
+            return Ok(Next::trouble(trouble));
+        }
+        let mut recalled = match recall(store, &attempt.server.address, &attempt.email) {
+            Ok(recalled) => Memory { older_keys_accepted: attempt.older_keys, ..recalled },
+            Err(trouble) => return Ok(Next::trouble(trouble)),
+        };
+        if let Some((account, mark)) = old.as_ref().and_then(connection_keys) {
+            recalled.keys.entry(account).or_insert(mark);
+        }
+        // Signing in again uses the key the connection kept: an empty field never means an account without one, since a sign-in
+        // from the password alone would let a server test guesses of it
+        let kept_key = old.as_ref().and_then(|old| old.kemlock.secret_key.clone());
+        // Nor after that connection ended: an account a key was used for is never signed in to without one (crypto.md, "Which
+        // version a client uses")
+        if attempt.secret_key.is_none() && kept_key.is_none() {
+            let Some(store) = service.first_open(uid) else { return Err(Refusal::Closed) };
+            match keyed_accounts(store) {
+                Ok(accounts) if accounts.contains(&account_name(&attempt.server.address, &attempt.email)) => return Ok(Next::Answer(refused("secret-key-needed"))),
+                Ok(_) => {}
+                Err(trouble) => return Ok(Next::trouble(trouble)),
+            }
+        }
+        // The kept key tried for another address or email than its connection's: a refusal then says whose it is
+        let kept_key_of = old
+            .as_ref()
+            .filter(|old| attempt.secret_key.is_none() && kept_key.is_some() && account_name(&old.address, &old.email) != account_name(&attempt.server.address, &attempt.email))
+            .map(|old| json!({"address": old.address, "email": old.email}));
         let closes = service.closes_so_far(uid);
         let busy = service.sync.take_busy(uid).ok_or(Refusal::Failed)?;
         let net = service.sync.net.clone();
@@ -1313,28 +1556,44 @@ fn start_connect(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Ne
             _ => None,
         };
         let (kem_email, kem_address) = (attempt.email.clone(), attempt.server.address.clone());
-        let job = move || -> Step {
+        let with_key = attempt.secret_key.is_some() || kept_key.is_some();
+        let job = move || -> (Step, Memory) {
             let _busy = busy;
             let mut http = match NetHttp::open(&net, &server, keep_ca.as_deref(), keep_pin.as_deref(), cancel, Instant::now() + limit) {
                 Ok(http) => http,
-                Err(failure) => return Step::Problem(Problem::Net(failure)),
+                Err(failure) => return (Step::Problem(Problem::Net(failure)), recalled),
             };
-            let Attempt { server, email, password, confirmed, two_factor, email_code, start_second, .. } = attempt;
-            let Ok(text) = std::str::from_utf8(&password) else { return Step::Problem(Problem::BadResponse) };
+            let Attempt { server, email, password, secret_key, confirmed, two_factor, email_code, start_second, .. } = attempt;
+            // One typed now wins over the kept one: it may have been replaced on another device
+            let secret_key = secret_key.or(kept_key);
+            let Ok(text) = std::str::from_utf8(&password) else { return (Step::Problem(Problem::BadResponse), recalled) };
+            let memory = RefCell::new(recalled);
             let second = two_factor.as_ref().and_then(|(provider, code)| Some((amethystora_vault_core::kemlock::sync::signin::method_of(*provider)?, code.as_str())));
-            let attempt = crate::sync_kemlock::KemAttempt { server: &server, email: &email, password: text, confirmed, second, start: start_second.or(email_code.then_some(amethystora_vault_core::kemlock::sync::signin::Start::Email)), pinned: kem_pinned, device_id: kem_device.as_deref(), pending: kem_pending };
-            match crate::sync_kemlock::connect(&mut http, attempt, &exe) {
+            let attempt = crate::sync_kemlock::KemAttempt { server: &server, email: &email, password: text, secret_key: secret_key.as_ref(), confirmed, second, start: start_second.or(email_code.then_some(amethystora_vault_core::kemlock::sync::signin::Start::Email)), pinned: kem_pinned, device_id: kem_device.as_deref(), pending: kem_pending, memory: &memory };
+            let step = match crate::sync_kemlock::connect(&mut http, attempt, &exe) {
                 crate::sync_kemlock::KemStep::Connected(connected) => Step::Kemlock(connected),
                 crate::sync_kemlock::KemStep::Email(pending) => Step::Email(pending),
                 crate::sync_kemlock::KemStep::Prompt(pending, prompt) => Step::Prompt(pending, prompt),
                 crate::sync_kemlock::KemStep::Problem(problem) => Step::Problem(problem),
-            }
+            };
+            // A sign-in that stopped may still have learned the server's identity
+            (step, memory.into_inner())
         };
-        Ok(Next::slow(job, move |service, peer, step: Step| {
+        // A job refused before the sign-in has learned nothing
+        Ok(Next::slow(job, move |service, peer, (step, memory): (Step, Memory)| {
             let uid = peer.uid;
             service.sync.running.remove(&uid);
             if service.closes_so_far(uid) != closes {
                 return Next::refuse(Refusal::Closed);
+            }
+            // Kept whatever the sign-in came to, and before the connection: what cannot be remembered is not connected
+            let Some(store) = service.first_open(uid) else { return Next::refuse(Refusal::Closed) };
+            let memory = match &step {
+                Step::Kemlock(connected) => connected.memory.clone(),
+                _ => memory,
+            };
+            if let Err(trouble) = remember(store, &kem_address, &kem_email, &memory) {
+                return Next::trouble(trouble);
             }
             match step {
                 Step::Email(pending) => {
@@ -1349,7 +1608,18 @@ fn start_connect(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Ne
                     })
                 }
                 Step::Kemlock(connected) => kemlock_connected(service, uid, *connected, &kem_address, &kem_email, ca, pin),
-                Step::Problem(problem) => Next::Answer(problem_answer(&problem)),
+                Step::Problem(problem) => {
+                    let mut answer = problem_answer(&problem);
+                    // The refusal does not say which of the two was wrong: the person is told that a key was in it
+                    let wrong = [amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_OR_SERVER, amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_PINNED];
+                    if with_key && wrong.iter().any(|word| problem == Problem::Kemlock(*word)) {
+                        answer["with_secret_key"] = json!(true);
+                        if let Some(account) = &kept_key_of {
+                            answer["kept_key_of"] = account.clone();
+                        }
+                    }
+                    Next::Answer(answer)
+                }
             }
         }))
     })())
@@ -1364,6 +1634,13 @@ fn kemlock_connected(service: &mut Service, uid: u32, connected: amethystora_vau
     let now_ms = merge::now_ms();
     let device = old.as_ref().map_or_else(merge::new_device_id, |old| old.device.clone());
     let (mut connection, access) = crate::sync_kemlock::connection_from(connected, &server, email, device, now_ms);
+    // Noted whatever becomes of the connection, since the key was used. Without the note, a connection after `off` could be made
+    // from the password alone: so no note, no connection
+    if connection.kemlock.secret_key.is_some()
+        && let Err(trouble) = note_key_used(store, address, email)
+    {
+        return Next::trouble(trouble);
+    }
     if let Some(old) = &old {
         if old.user_id != connection.user_id {
             return Next::Answer(refused("other-account"));
@@ -1437,6 +1714,14 @@ fn start_move(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Next 
     answer_or((|| {
         let uid = peer.uid;
         need_first(service, uid)?;
+        // A move sends a hash of the password alone, which the server can test guesses against: never to an account a Secret Key was
+        // used for, the sending of a code included
+        let Some(store) = service.first_open(uid) else { return Err(Refusal::Closed) };
+        match keyed_accounts(store) {
+            Ok(accounts) if accounts.contains(&account_name(&attempt.server.address, &attempt.email)) => return Ok(Next::Answer(refused("move-secret-key-account"))),
+            Ok(_) => {}
+            Err(trouble) => return Ok(Next::trouble(trouble)),
+        }
         let closes = service.closes_so_far(uid);
         let busy = service.sync.take_busy(uid).ok_or(Refusal::Failed)?;
         let net = service.sync.net.clone();
@@ -1557,7 +1842,11 @@ fn status_next(service: &mut Service, peer: &Rc<Peer>, _body: &Value) -> Next {
         let removed = service.sync.users.get_mut(&uid).is_some_and(|user| std::mem::take(&mut user.legacy_removed));
         let Some(store) = service.first_open(uid) else { return Err(Refusal::Closed) };
         let Some(connection) = load_connection(store) else {
-            return Ok(Next::Answer(if removed { json!({"ok": true, "connected": false, "note": "legacy-removed"}) } else { json!({"ok": true, "connected": false}) }));
+            let mut answer = json!({"ok": true, "connected": false, "secret_key_supported": true});
+            if removed {
+                answer["note"] = json!("legacy-removed");
+            }
+            return Ok(Next::Answer(answer));
         };
         let linked: usize = merge::SHARDS.chars().map(|shard| read_shard(store, shard).map_or(0, |links| links.len())).sum();
         let choices: HashMap<&String, &String> = connection.choices.iter().collect();
@@ -1578,6 +1867,10 @@ fn status_next(service: &mut Service, peer: &Rc<Peer>, _body: &Value) -> Next {
             "kinds": kinds::ALL.iter().map(|(word, kind)| (word.to_string(), connection.kind_choice(kind).to_string())).collect::<std::collections::BTreeMap<_, _>>(),
             "kinds_said": kinds::ALL.iter().filter(|(_, kind)| connection.kinds.contains_key(*kind)).map(|(word, _)| *word).collect::<Vec<_>>(),
             "private_ca": connection.ca.is_some(),
+            // A service without this word leaves a typed key out, so the command does not send one to it
+            "secret_key_supported": true,
+            // Whether there is one, never which
+            "secret_key_kept": connection.kemlock.secret_key.is_some(),
         })))
     })())
 }
@@ -1632,6 +1925,18 @@ fn off_next(service: &mut Service, peer: &Rc<Peer>, _body: &Value) -> Next {
 /// The connection and its links go, and nothing on either side
 fn end_connection(service: &mut Service, uid: u32) -> Next {
     let Some(store) = service.first_open(uid) else { return Next::refuse(Refusal::Closed) };
+    // What is remembered of the account stays: its keys and the note of a used key. A connection that has neither yet gets them
+    // now, and stays if that fails
+    if let Some(connection) = load_connection(store) {
+        if let Err(trouble) = keep_connection_keys(store, &connection) {
+            return Next::trouble(trouble);
+        }
+        if connection.kemlock.secret_key.is_some()
+            && let Err(trouble) = note_key_used(store, &connection.address, &connection.email)
+        {
+            return Next::trouble(trouble);
+        }
+    }
     for shard in merge::SHARDS.chars() {
         let _ = store.remove(KIND_LINK, &shard.to_string());
     }

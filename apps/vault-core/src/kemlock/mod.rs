@@ -13,23 +13,29 @@ use std::fmt;
 pub mod aead;
 pub mod bundle;
 pub mod conv;
+pub mod device_proof;
 pub mod item;
+pub mod item_write;
 pub mod keys;
 pub mod kma1;
 pub mod kx1;
 pub mod manifest;
 pub mod master;
 pub mod opaque;
+pub mod opaque2;
 pub mod phrase;
 pub mod sealedbox;
 pub mod secret;
+pub mod secret_key;
 pub mod sig1;
+pub mod sig2;
 pub mod sync;
 
 #[cfg(test)]
 mod vectors;
 
 pub use secret::{Key, RootKey, Secret};
+pub use secret_key::SecretKey;
 
 /// Why a Kemlock value was not accepted
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

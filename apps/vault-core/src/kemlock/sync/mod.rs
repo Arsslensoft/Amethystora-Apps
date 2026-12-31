@@ -9,6 +9,7 @@
 //! to it.
 
 pub mod account;
+pub mod account_move;
 pub mod api;
 pub mod dpop;
 pub mod engine;
@@ -25,6 +26,11 @@ mod tests;
 /// What the device is called on the server, and its kind (`spec-protocol.md` 2.7)
 pub const DEVICE_NAME: &str = crate::sync::DEVICE_NAME;
 pub const DEVICE_KIND: &str = "amethystora";
+/// What this vault can do, as it says at every sign-in and refresh of a server that asks (`crypto.md`, "What a device
+/// supports"). The vault shows no passkeys: `passkey-mldsa` says that it keeps an ML-DSA one as it is while it saves the rest
+pub const CLIENT_FEATURES: &[&str] = &["opaque2", DEVICE_PROOF, "passkey-mldsa"];
+/// The server keeps a second device key's hash, and this vault signs with one (`crypto.md`, "Device proofs")
+pub const DEVICE_PROOF: &str = "device-proof-2";
 
 /// Every word a Kemlock back end stops with, as `Problem::Kemlock` carries it: stable, for the socket, the window and `vault.just`
 pub mod word {
@@ -46,6 +52,20 @@ pub mod word {
     pub const ACCOUNT_REFUSED: &str = "account-refused";
     /// OPAQUE did not verify: a wrong password, or not the server that was set up
     pub const WRONG_PASSWORD_OR_SERVER: &str = "wrong-password-or-server";
+    /// The same on a vault that signed in to this account with the stronger sign-in: the server may have been restored
+    pub const WRONG_PASSWORD_PINNED: &str = "wrong-password-pinned";
+    /// The server's identity is not the one this vault remembers for its address
+    pub const SERVER_CHANGED: &str = "server-changed";
+    /// The server offers only an older sign-in than this vault used for this account
+    pub const SIGN_IN_DOWNGRADE: &str = "sign-in-downgrade";
+    /// The server's sign-in keys changed twice during one sign-in
+    pub const SIGN_IN_KEYS_CHANGED: &str = "sign-in-keys-changed";
+    /// The account's signing keys are older than ones this vault has seen for it
+    pub const KEYS_OLDER: &str = "keys-older";
+    /// The server would not take the proof of this device's second key
+    pub const DEVICE_PROOF_REFUSED: &str = "device-proof-refused";
+    /// The server takes signed writes only, and was sent one without a signature
+    pub const SIGNATURE_REQUIRED: &str = "signature-required";
     /// The server's keys for the account do not check out (the bundle's signature, its id, its keys)
     pub const KEYS_INVALID: &str = "keys-invalid";
     /// Items under another key version than the one connected

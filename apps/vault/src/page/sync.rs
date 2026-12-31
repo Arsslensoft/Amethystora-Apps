@@ -90,6 +90,8 @@ fn problem_words(name: &str, count: u64) -> (String, bool) {
         "not-kemlock" => (t!("The server did not answer like a Kemlock Server."), false),
         "server-too-old" => (t!("This Kemlock Server is too old for the vault: it lacks what signing in needs."), false),
         "domain-differs" => (t!("The server is set up under another address than the one given, so it would refuse every request. Connect again with the address it was set up with."), false),
+        "device-proof-refused" => (t!("The server refused this computer's second key. Disconnect, and connect again."), false),
+        "signature-required" => (t!("The server takes only signed changes, and refused one of the vault's. Ask whoever runs the server."), false),
         "dpop-refused" | "dpop-nonce" => (t!("The server refused the vault's proof of who is asking. Check this computer's clock, and that the address is the one the server is set up under."), false),
         "sso-only" => (t!("This account signs in with single sign-on, which the vault does not do."), false),
         "account-refused" => (t!("The server refused this account: it may be disabled, or being deleted."), false),
@@ -215,7 +217,7 @@ impl SyncPage {
         let address = widgets::entry("", "https://");
         address.set_direction(gtk::TextDirection::Ltr);
         server.append(&widgets::field(&t!("Address"), &address, &[]));
-        server.append(&widgets::p(&t!("Whoever opens this vault can reach that whole account, so a dedicated account is best. Its address is named under what this computer sends. The login happens in a terminal, where a second step is asked too."), &["soft", "small"]));
+        server.append(&widgets::p(&t!("Whoever opens this vault can reach that whole account, so a dedicated account is best. Its address is named under what this computer sends. The login happens in a terminal, where the Secret Key of an account that has one, and a second step, are asked too."), &["soft", "small"]));
         let error = widgets::problem();
         server.append(&error);
         if self.legacy_removed.get() {
@@ -372,7 +374,7 @@ mod tests {
         for name in [
             "not-kemlock", "server-too-old", "domain-differs", "session-ended", "dpop-refused", "dpop-nonce", "sso-only", "account-refused", "wrong-password-or-server",
             "keys-invalid", "keys-changed", "manifest-invalid", "manifest-rolled-back", "item-missing", "item-rolled-back", "item-resurrected", "items-unlisted",
-            "files-bucket", "second-step-refused", "second-step-unavailable", "key-request-refused", "bad-answer", "siblings",
+            "files-bucket", "second-step-refused", "second-step-unavailable", "key-request-refused", "bad-answer", "siblings", "device-proof-refused", "signature-required",
         ] {
             assert_ne!(problem_words(name, 0).0, generic, "{name}");
         }

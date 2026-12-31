@@ -126,6 +126,13 @@ pub struct WireItem {
     pub deleted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection_id: Option<String>,
+    /// Who wrote this revision and signed it, the key version that signed and the signature (`item_write`): all or none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer_key_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_signature: Option<String>,
     #[serde(default, skip_serializing)]
     pub deleted_at: Option<String>,
     #[serde(default, skip_serializing)]
@@ -279,6 +286,9 @@ impl Kem1Item {
             item_key,
             deleted,
             collection_id: None,
+            writer: None,
+            writer_key_version: None,
+            write_signature: None,
             deleted_at: None,
             held: None,
         }

@@ -5,13 +5,14 @@
 //!            ‖ n × (item id (16) ‖ u64be(revision) ‖ SHA-256(ciphertext) (32) ‖ u8(deleted))
 //! ```
 //!
-//! Entries are sorted by item id bytes and a tombstone's hash is 32 zero bytes. The writer signs it with `sig1` under
-//! context `"manifest"`. The counter only goes up: a device keeps the highest it has seen.
+//! Entries are sorted by item id bytes and a tombstone's hash is 32 zero bytes. The writer signs it with the account's
+//! signing key, `sig1` or `sig2`, under context `"manifest"`. The counter only goes up: a device keeps the highest it has seen.
 
 use sha2::{Digest, Sha256};
 
 use super::conv::{Owner, Uuid};
-use super::sig1::{CONTEXT_MANIFEST, Sig1PrivateKey, Sig1PublicKey};
+use super::sig1::CONTEXT_MANIFEST;
+use super::sig2::{Signs, Verifies};
 use super::{Error, Result};
 
 const LABEL: &[u8] = b"kemlock/v1/manifest";
@@ -115,14 +116,14 @@ impl Manifest {
         Ok(Manifest { owner, counter, entries })
     }
 
-    /// Signed with `sig1` under context `"manifest"`: the signature is over exactly these bytes
-    pub fn sign(&self, key: &Sig1PrivateKey) -> Result<Vec<u8>> {
-        key.sign(CONTEXT_MANIFEST, &self.to_bytes())
+    /// Signed under context `"manifest"`: the signature is over exactly these bytes
+    pub fn sign(&self, key: &impl Signs) -> Result<Vec<u8>> {
+        key.signature(CONTEXT_MANIFEST, &self.to_bytes())
     }
 
     /// Checks the signature over the bytes as they are, then reads them
-    pub fn parse_signed(bytes: &[u8], signature: &[u8], key: &Sig1PublicKey) -> Result<Manifest> {
-        key.verify(CONTEXT_MANIFEST, bytes, signature)?;
+    pub fn parse_signed(bytes: &[u8], signature: &[u8], key: &impl Verifies) -> Result<Manifest> {
+        key.check(CONTEXT_MANIFEST, bytes, signature)?;
         Manifest::parse(bytes)
     }
 }

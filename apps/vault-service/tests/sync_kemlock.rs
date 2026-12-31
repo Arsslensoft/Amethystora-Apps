@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use amethystora_vault_core::items::{BackupCode, BackupService, Password, Secret};
+use amethystora_vault_core::kemlock::SecretKey;
 use amethystora_vault_core::kemlock::sync::fake::{Attack, FakeKemlock};
 use amethystora_vault_core::protocol::Approval;
 use amethystora_vault_core::slots::fake::FakeChip;
@@ -545,8 +546,12 @@ fn every_kind_but_the_private_ones_goes_by_default() {
     // The links and the connection are the service's: no program of the account reads, writes or approves them
     assert!(!rig.items("sync-links").is_empty());
     let listed = rig.items("sync-account");
-    assert_eq!(listed.len(), 1);
-    assert!(!listed[0].to_string().contains(EMAIL) && !listed[0].to_string().contains(&rig.kem_address()));
+    // The connection, and what the vault remembers of the servers it has seen
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    for item in &listed {
+        assert!(!item.to_string().contains(EMAIL) && !item.to_string().contains(&rig.kem_address()), "{item}");
+    }
+    assert_eq!(rig.ask(json!({"op": "get", "kind": "sync-account", "id": "server-memory"}))["ok"], json!(false));
     assert_eq!(rig.ask(json!({"op": "get", "kind": "sync-account", "id": "account"}))["ok"], json!(false));
     assert_eq!(rig.ask(json!({"op": "put", "kind": "sync-account", "id": "account", "name": "x", "value": {}}))["ok"], json!(false));
     // The non-exportable key stayed
@@ -787,7 +792,9 @@ fn turning_sync_off_signs_the_device_out_and_removes_the_connection_and_the_link
     until(|| (rig.status()["connected"] == json!(false)).then_some(()));
     assert_eq!(rig.kem.lock().unwrap().account(EMAIL).devices.len(), 0, "the device is signed out on the server");
     assert!(rig.items("sync-links").is_empty());
-    assert!(rig.items("sync-account").is_empty());
+    // What it remembers of the server stays, so that connecting again accepts no older keys
+    let left: Vec<Value> = rig.items("sync-account").iter().map(|item| item["id"].clone()).collect();
+    assert_eq!(left, [json!("server-memory")]);
     assert_eq!(rig.items("password").len(), 1, "the vault keeps its items");
     assert_eq!(rig.server_items().len(), 1, "and the server what it has");
     // Nothing runs any more
@@ -1048,6 +1055,59 @@ fn a_refused_approval_connects_nothing() {
     assert!(rig.kem.lock().unwrap().seen.is_empty(), "the server heard nothing");
 }
 
+/// The `sk2` vectors' first key (32 zero bytes), and it mistyped
+const SECRET_KEY: &str = "KL2-00000-00000-00000-00000-00000-00000-00000-00000-00000-00000-018FG";
+const MISTYPED_KEY: &str = "KL2-0A000-00000-00000-00000-00000-00000-00000-00000-00000-00000-018FG";
+
+#[test]
+fn a_mistyped_secret_key_is_refused_before_anything_is_sent() {
+    let rig = rig("kem-sk-typo", Settings::default());
+    rig.set_up();
+    let mut request = rig.connection_request();
+    request["secret_key"] = json!(b64(MISTYPED_KEY));
+    let answer = rig.talk().ask(request);
+    assert_eq!(answer["problem"], json!("secret-key-invalid"), "{answer}");
+    assert!(!answer.to_string().contains("0A000"), "{answer}");
+    assert!(rig.kem.lock().unwrap().seen.is_empty(), "the server heard nothing");
+    assert_eq!(rig.status()["connected"], json!(false));
+}
+
+#[test]
+fn an_account_with_a_secret_key_connects_and_signs_in_again_with_the_kept_one() {
+    const KEYED: &str = "kim@kemlock.example.test";
+    let rig = rig("kem-sk", Settings::default());
+    rig.set_up();
+    rig.kem.lock().unwrap().make_account_keyed(KEYED, PASSWORD, &SecretKey::parse(SECRET_KEY).unwrap());
+    let mut request = rig.connection_request();
+    request["email"] = json!(KEYED);
+    // Without it: refused as a wrong password is
+    let refused = rig.talk().ask(request.clone());
+    assert_eq!(refused["problem"], json!("wrong-password-or-server"), "{refused}");
+    assert!(refused.get("with_secret_key").is_none(), "{refused}");
+    let mut keyed = request.clone();
+    keyed["secret_key"] = json!(b64(SECRET_KEY));
+    let answer = rig.talk().ask(keyed);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.connection()["kemlock"]["secret_key"], json!(SECRET_KEY));
+    assert!(!rig.status().to_string().contains(&SECRET_KEY[4..]));
+    // Signed in to again with nothing typed: the kept key is used
+    request["reconnect"] = json!(true);
+    let again = rig.talk().ask(request.clone());
+    assert_eq!(again["ok"], json!(true), "{again}");
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.connection()["kemlock"]["secret_key"], json!(SECRET_KEY));
+    // A refusal with a key in it says so
+    request["secret"] = json!(b64("not the password"));
+    let refused = rig.talk().ask(request);
+    assert_eq!(refused["with_secret_key"], json!(true), "{refused}");
+    assert!(refused.get("kept_key_of").is_none(), "{refused}");
+    // Nothing of the key ever left
+    assert!(rig.kem.lock().unwrap().seen.iter().all(|seen| !seen.body.contains(&SECRET_KEY[4..])));
+}
+
 #[test]
 fn a_wrong_password_connects_nothing_and_a_closed_vault_syncs_nothing() {
     let rig = rig("kem-wrong", Settings::default());
@@ -1130,4 +1190,213 @@ fn a_security_key_is_a_second_step_the_service_starts_and_takes_the_answer_to() 
     finish["two_factor"] = json!({"provider": 7, "code": second::key_answer(&key.credential_id, &data, &signature), "remember": false});
     let done = talk.ask(finish);
     assert_eq!((done["ok"].clone(), done["connected"].clone()), (json!(true), json!(true)), "{done}");
+}
+
+/// The list of the accounts a key was used for, as the vault holds it
+fn keyed_accounts(rig: &Rig) -> Option<Value> {
+    rig.with_store(true, |store| store.get("sync-account", "secret-key-used").ok())
+}
+
+#[test]
+fn an_account_a_secret_key_was_used_for_is_not_signed_in_to_without_one_after_sync_off() {
+    const KEYED: &str = "kim@kemlock.example.test";
+    let rig = rig("kem-sk-off", Settings::default());
+    rig.set_up();
+    rig.kem.lock().unwrap().make_account_keyed(KEYED, PASSWORD, &SecretKey::parse(SECRET_KEY).unwrap());
+    let mut request = rig.connection_request();
+    request["email"] = json!(KEYED);
+    let mut keyed = request.clone();
+    keyed["secret_key"] = json!(b64(SECRET_KEY));
+    assert_eq!(rig.talk().ask(keyed.clone())["ok"], json!(true));
+    rig.synced();
+    rig.settle();
+    let status = rig.status();
+    assert_eq!((&status["secret_key_supported"], &status["secret_key_kept"]), (&json!(true), &json!(true)), "{status}");
+    let noted = keyed_accounts(&rig).expect("noted when connected");
+    assert!(!noted.to_string().contains(&SECRET_KEY[4..]));
+    // A connection made before the note was kept: `off` makes it
+    rig.with_store(true, |store| store.remove("sync-account", "secret-key-used").unwrap());
+    assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+    until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    assert_eq!(rig.status()["secret_key_supported"], json!(true));
+    assert_eq!(keyed_accounts(&rig), Some(noted.clone()));
+    // Without the key, however the address and the email are typed, nothing is sent
+    let seen = rig.kem.lock().unwrap().seen.len();
+    let mut other = request.clone();
+    other["email"] = json!(format!(" {}", KEYED.to_uppercase()));
+    other["address"] = json!(format!("{}/", rig.kem_address().replace("http://", "HTTP://")));
+    for bare in [request, other] {
+        let answer = rig.talk().ask(bare);
+        assert_eq!(answer["problem"], json!("secret-key-needed"), "{answer}");
+    }
+    assert_eq!(rig.kem.lock().unwrap().seen.len(), seen, "the server heard nothing");
+    assert_eq!(rig.status()["connected"], json!(false));
+    // With it, as before
+    assert_eq!(rig.talk().ask(keyed)["ok"], json!(true));
+    rig.synced();
+    rig.settle();
+    assert_eq!(keyed_accounts(&rig), Some(noted));
+}
+
+#[test]
+fn a_kept_key_refused_for_another_account_says_which_account_the_vault_is_connected_to() {
+    const KEYED: &str = "kim@kemlock.example.test";
+    let rig = rig("kem-sk-other", Settings::default());
+    rig.set_up();
+    rig.kem.lock().unwrap().make_account_keyed(KEYED, PASSWORD, &SecretKey::parse(SECRET_KEY).unwrap());
+    let mut keyed = rig.connection_request();
+    keyed["email"] = json!(KEYED);
+    keyed["secret_key"] = json!(b64(SECRET_KEY));
+    assert_eq!(rig.talk().ask(keyed)["ok"], json!(true));
+    rig.synced();
+    rig.settle();
+    let mut request = rig.connection_request();
+    request["reconnect"] = json!(true);
+    let answer = rig.talk().ask(request);
+    assert_eq!(answer["problem"], json!("wrong-password-or-server"), "{answer}");
+    assert_eq!(answer["kept_key_of"], json!({"address": rig.kem_address(), "email": KEYED}), "{answer}");
+    assert_eq!(rig.status()["email"], json!(KEYED));
+}
+
+#[test]
+fn a_move_is_never_made_from_an_account_a_secret_key_was_used_for() {
+    const KEYED: &str = "kim@kemlock.example.test";
+    let rig = rig("kem-sk-move", Settings::default());
+    rig.set_up();
+    rig.kem.lock().unwrap().make_account_keyed(KEYED, PASSWORD, &SecretKey::parse(SECRET_KEY).unwrap());
+    let mut keyed = rig.connection_request();
+    keyed["email"] = json!(KEYED);
+    keyed["secret_key"] = json!(b64(SECRET_KEY));
+    assert_eq!(rig.talk().ask(keyed)["ok"], json!(true));
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+    until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    let seen = rig.kem.lock().unwrap().seen.len();
+    let request = json!({"op": "sync-move", "address": rig.kem_address(), "email": KEYED, "secret": b64(PASSWORD)});
+    let mut code = request.clone();
+    code["send_email_code"] = json!(true);
+    for request in [request, code] {
+        let answer = rig.talk().ask(request);
+        assert_eq!(answer["problem"], json!("move-secret-key-account"), "{answer}");
+    }
+    assert_eq!(rig.kem.lock().unwrap().seen.len(), seen, "the server heard nothing");
+}
+
+#[test]
+fn the_servers_identity_is_remembered_after_the_connection_ends_and_only_the_person_takes_it_away() {
+    let rig = rig("kem-identity", Settings::default());
+    rig.set_up();
+    rig.kem.lock().unwrap().combine();
+    assert_eq!(rig.connect()["ok"], json!(true));
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+    until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    rig.kem.lock().unwrap().new_identity();
+    let answer = rig.connect();
+    assert_eq!(answer["problem"], json!("server-changed"), "{answer}");
+    let mut again = rig.connection_request();
+    again["server_set_up_again"] = json!(true);
+    let answer = rig.talk().ask(again);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(rig.outside.said.lock().unwrap().asked.last().unwrap().message, say::SYNC_SET_UP_AGAIN);
+}
+
+#[test]
+fn an_account_that_moved_is_signed_in_the_older_way_again_only_once_the_person_says_the_server_was_restored() {
+    let rig = rig("kem-restored", Settings::default());
+    rig.set_up();
+    {
+        let mut server = rig.kem.lock().unwrap();
+        server.combine();
+        server.combined_mut().moves = true;
+    }
+    assert_eq!(rig.connect()["ok"], json!(true));
+    assert!(rig.kem.lock().unwrap().account_mut(EMAIL).record2.is_some(), "the account moved");
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+    until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    rig.kem.lock().unwrap().restore_before_move(EMAIL);
+    let answer = rig.connect();
+    assert_eq!(answer["problem"], json!("wrong-password-pinned"), "{answer}");
+    let mut restored = rig.connection_request();
+    restored["server_restored"] = json!(true);
+    let answer = rig.talk().ask(restored);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(rig.outside.said.lock().unwrap().asked.last().unwrap().message, say::SYNC_RESTORED);
+}
+
+#[test]
+fn other_keys_for_an_account_are_taken_only_once_the_person_says_to_go_on() {
+    let rig = rig("kem-older-keys", Settings::default());
+    rig.set_up();
+    let off = || {
+        rig.synced();
+        rig.settle();
+        assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+        until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    };
+    assert_eq!(rig.connect()["ok"], json!(true));
+    off();
+    {
+        let mut server = rig.kem.lock().unwrap();
+        server.replace_account_keys(EMAIL);
+        server.sign_manifest(EMAIL);
+    }
+    // What was seen is remembered after the connection ended
+    let answer = rig.connect();
+    assert_eq!(answer["problem"], json!("keys-older"), "{answer}");
+    let mut go_on = rig.connection_request();
+    go_on["older_keys_accepted"] = json!(true);
+    let answer = rig.talk().ask(go_on);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(rig.outside.said.lock().unwrap().asked.last().unwrap().message, say::SYNC_OLDER_KEYS);
+    // And they are what is remembered from now on
+    off();
+    let answer = rig.connect();
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+}
+
+/// The closed vault's connection as the released version wrote it: no second device key, and nothing remembered of the server
+fn as_released(rig: &Rig) {
+    rig.with_store(true, |store| {
+        let mut connection = store.get(KIND_CONNECTION, CONNECTION_ID).unwrap();
+        let kemlock = connection["kemlock"].as_object_mut().unwrap();
+        for member in ["secret_key", "second_key", "second_hash"] {
+            kemlock.remove(member);
+        }
+        store.put(KIND_CONNECTION, CONNECTION_ID, "account", &Value::Null, Approval::Never, &connection).unwrap();
+        store.remove(KIND_CONNECTION, "server-memory").unwrap();
+    });
+}
+
+#[test]
+fn a_connection_from_the_released_version_is_held_to_its_own_keys() {
+    // Signed in to again, and connected again after sync was turned off
+    for (name, off) in [("kem-released-again", false), ("kem-released-off", true)] {
+        let rig = rig(name, Settings::default());
+        rig.set_up();
+        assert_eq!(rig.connect()["ok"], json!(true));
+        rig.synced();
+        rig.settle();
+        as_released(&rig);
+        // A run starts when the vault opens again: a sign-in is not taken while one is going
+        rig.settle();
+        let mut request = rig.connection_request();
+        if off {
+            assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+            until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+        } else {
+            request["reconnect"] = json!(true);
+        }
+        {
+            let mut server = rig.kem.lock().unwrap();
+            server.replace_account_keys(EMAIL);
+            server.sign_manifest(EMAIL);
+        }
+        let answer = rig.talk().ask(request);
+        assert_eq!(answer["problem"], json!("keys-older"), "{name}: {answer}");
+    }
 }

@@ -83,6 +83,9 @@ impl Drop for Connection {
             refresh.zeroize();
         }
         self.kemlock.dpop_key.zeroize();
+        if let Some(second) = &mut self.kemlock.second_key {
+            second.zeroize();
+        }
     }
 }
 

@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 
 use crate::kemlock::conv::{Owner, Uuid, b64_decode, item_uuid};
 use crate::kemlock::item::{Kem1Item, WireItem};
+use crate::kemlock::item_write;
 use crate::kemlock::manifest::{Entry, Manifest};
 use crate::kemlock::{Key, kma1};
 use crate::protocol::Approval;
@@ -167,6 +168,8 @@ struct Session<'a> {
 impl Session<'_> {
     fn login(&mut self) -> Result<(), Problem> {
         let refresh = self.refresh.clone().ok_or(Problem::LoginExpired)?;
+        // Never a refresh without the proof the server expects: a key that is gone means signing in again
+        self.api.second = self.connection.kemlock.second().map_err(|_| Problem::LoginExpired)?;
         let tokens = self.api.refresh(&refresh)?;
         // The old token is spent: the new one is what the run hands back, whatever happens next, and is kept before anything uses it, or a
         // crash would leave the old one to be used twice
@@ -433,7 +436,7 @@ struct Checked {
     none: bool,
 }
 
-/// The manifest the server holds, verified under the account's own `sig1` key and held to the highest counter seen
+/// The manifest the server holds, verified under the account's own signing key and held to the highest counter seen
 fn fetch_manifest(session: &mut Session<'_>, run: &Run<'_>, seen_counter: u64, seen_sha: Option<&str>) -> Result<Checked, Problem> {
     let invalid = || Problem::Kemlock(word::MANIFEST_INVALID);
     let answer = session.call(|api| api.manifest(&run.owner_text))?;
@@ -953,12 +956,19 @@ fn send(session: &mut Session<'_>, run: &mut Run<'_>) -> Result<bool, Problem> {
     planned.retain(|plan| !plan.id.is_empty());
     // Puts before deletions: a run cut short never leaves less than it found
     planned.sort_by_key(|plan| plan.cached.deleted);
+    // Every write is signed, for a server that reads signatures: a retry is planned again, and signed again with it
+    let mut signs = !planned.is_empty() && session.call(|api| api.reads_signatures(&run.owner_text))?;
     let mut at = 0;
     while at < planned.len() {
         let (mut count, mut bytes) = (0, 0);
         let mut wires = Vec::new();
         while at + count < planned.len() && count < BATCH_ITEMS {
-            let wire = planned[at + count].item.to_wire();
+            let item = &planned[at + count].item;
+            let wire = if signs {
+                item_write::signed(item, &run.account.id, run.account.key_version, &run.account.sig_private).map_err(|_| Problem::Kemlock(word::KEYS_INVALID))?
+            } else {
+                item.to_wire()
+            };
             let size = wire.to_json().len();
             if count > 0 && bytes + size > BATCH_BYTES {
                 break;
@@ -976,6 +986,15 @@ fn send(session: &mut Session<'_>, run: &mut Run<'_>) -> Result<bool, Problem> {
                 }
             }
             Err(Refused::Stale { .. }) => return Ok(false),
+            // The account's keys were replaced since this sign-in: the server takes a write under the current ones only
+            Err(Refused::Invalid(why)) if why == "invalid-signature" || why == "key-version-stale" => return Err(Problem::KeysChanged),
+            // Only a server that reads signatures says so, whatever its route answered (a proxy may answer 404 while it restarts): the
+            // same writes go again, signed. Once, since `signs` then stays
+            Err(Refused::Invalid(why)) if why == "signature-required" && !signs => {
+                signs = true;
+                continue;
+            }
+            Err(Refused::Invalid(why)) if why == "signature-required" => return Err(Problem::Kemlock(word::SIGNATURE_REQUIRED)),
             Err(Refused::TooLarge) | Err(Refused::Invalid(_)) => {
                 // One item the server will not take stops the whole batch: left out, and the rest tried again by the next run
                 run.report.left_alone += 0;
@@ -1089,6 +1108,7 @@ pub fn run(http: &mut dyn Http, convert: &dyn Convert, input: Input, persist: &P
                 outcome.problem = result.err();
                 outcome.access = session.api.access.clone().map(|token| Access { token, until_ms: session.until_ms });
                 outcome.refresh = session.refresh.clone();
+                news.second_hash = session.api.proved.clone();
                 outcome.kemlock = Some(news);
             }
             (Err(problem), _) => outcome.problem = Some(problem),
