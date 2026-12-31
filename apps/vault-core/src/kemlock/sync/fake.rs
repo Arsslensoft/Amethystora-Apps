@@ -141,6 +141,8 @@ pub enum Attack {
     NoIdentity,
     /// The next write's signature is refused
     RefuseSignature,
+    /// The next signed write is answered `signature-required`, as if its signature never arrived
+    SignatureUnseen,
     /// The `signed-writes` route says nothing, while unsigned writes are still refused
     SignedWritesUnsaid,
     /// The next commit of a move is made, and its answer is lost on the way
@@ -1583,10 +1585,14 @@ impl FakeKemlock {
         if named && self.take_attack(|a| *a == Attack::RefuseSignature).is_some() {
             return Err(invalid());
         }
+        let required = || Reply::problem(422, "signature-required", "the vault takes signed writes only");
+        if named && self.take_attack(|a| *a == Attack::SignatureUnseen).is_some() {
+            return Err(required());
+        }
         let account = &self.accounts[at];
         let (writer, version, signature) = match (&wire.writer, wire.writer_key_version, &wire.write_signature) {
             (Some(writer), Some(version), Some(signature)) => (writer, version, signature),
-            (None, None, None) if account.signed_only => return Err(Reply::problem(422, "signature-required", "the vault takes signed writes only")),
+            (None, None, None) if account.signed_only => return Err(required()),
             (None, None, None) => return Ok(()),
             _ => return Err(Reply::bad("writer, writerKeyVersion and writeSignature come together or not at all")),
         };

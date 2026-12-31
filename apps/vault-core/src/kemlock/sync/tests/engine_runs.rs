@@ -249,14 +249,35 @@ fn a_server_from_before_signed_writes_is_written_to_without_a_signature() {
 
 #[test]
 fn a_write_refused_for_its_signature_says_so_and_writes_nothing() {
-    for (attack, problem) in [(Attack::RefuseSignature, Problem::KeysChanged), (Attack::SignedWritesUnsaid, Problem::Kemlock(word::SIGNATURE_REQUIRED))] {
+    let required = || Problem::Kemlock(word::SIGNATURE_REQUIRED);
+    // Refused while signing: at once, or when the route said nothing and the writes went again signed. Never a third time
+    for (attacks, problem, batches) in [
+        (vec![Attack::RefuseSignature], Problem::KeysChanged, 1),
+        (vec![Attack::SignatureUnseen], required(), 1),
+        (vec![Attack::SignedWritesUnsaid, Attack::SignatureUnseen], required(), 2),
+    ] {
         let mut fake = server();
         let mut client = Client::connect(&mut fake, EMAIL);
         client.put("password", PASSWORD_ID, with_id(password("A", "u", "p", "a.example"), PASSWORD_ID));
-        fake.attack(attack);
+        for attack in attacks {
+            fake.attack(attack);
+        }
         assert_eq!(client.sync(&mut fake).problem, Some(problem));
+        assert_eq!(fake.requests_to("items:batch"), batches);
         assert!(fake.live_ids(EMAIL).is_empty());
     }
+}
+
+#[test]
+fn a_server_that_refuses_an_unsigned_write_reads_signatures_whatever_its_route_said() {
+    let mut fake = server();
+    let mut client = Client::connect(&mut fake, EMAIL);
+    client.put("password", PASSWORD_ID, with_id(password("A", "u", "p", "a.example"), PASSWORD_ID));
+    // A proxy answers 404 while the server restarts
+    fake.attack(Attack::SignedWritesUnsaid);
+    assert_clean(&client.sync(&mut fake).problem);
+    assert_eq!(fake.requests_to("items:batch"), 2, "unsigned, then signed");
+    written_by_the_account(&fake, &sid(&fake, PASSWORD_ID), 1, false);
 }
 
 #[test]

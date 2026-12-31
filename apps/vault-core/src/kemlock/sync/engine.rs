@@ -957,7 +957,7 @@ fn send(session: &mut Session<'_>, run: &mut Run<'_>) -> Result<bool, Problem> {
     // Puts before deletions: a run cut short never leaves less than it found
     planned.sort_by_key(|plan| plan.cached.deleted);
     // Every write is signed, for a server that reads signatures: a retry is planned again, and signed again with it
-    let signs = !planned.is_empty() && session.call(|api| api.reads_signatures(&run.owner_text))?;
+    let mut signs = !planned.is_empty() && session.call(|api| api.reads_signatures(&run.owner_text))?;
     let mut at = 0;
     while at < planned.len() {
         let (mut count, mut bytes) = (0, 0);
@@ -988,6 +988,12 @@ fn send(session: &mut Session<'_>, run: &mut Run<'_>) -> Result<bool, Problem> {
             Err(Refused::Stale { .. }) => return Ok(false),
             // The account's keys were replaced since this sign-in: the server takes a write under the current ones only
             Err(Refused::Invalid(why)) if why == "invalid-signature" || why == "key-version-stale" => return Err(Problem::KeysChanged),
+            // Only a server that reads signatures says so, whatever its route answered (a proxy may answer 404 while it restarts): the
+            // same writes go again, signed. Once, since `signs` then stays
+            Err(Refused::Invalid(why)) if why == "signature-required" && !signs => {
+                signs = true;
+                continue;
+            }
             Err(Refused::Invalid(why)) if why == "signature-required" => return Err(Problem::Kemlock(word::SIGNATURE_REQUIRED)),
             Err(Refused::TooLarge) | Err(Refused::Invalid(_)) => {
                 // One item the server will not take stops the whole batch: left out, and the rest tried again by the next run
