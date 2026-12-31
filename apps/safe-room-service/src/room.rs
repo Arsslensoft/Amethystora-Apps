@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::io::{self, Write};
+use std::net::IpAddr;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
@@ -16,7 +17,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use crate::keyboards::{self, Account};
+use crate::bring::{self, Handed};
+use crate::keyboards::{self, Account, Channel};
 use crate::seat::{self, run, Session};
 use crate::wire::{self, FromPerson, FromRoom, Look, Mark};
 
@@ -36,11 +38,25 @@ const SAVES: u32 = 5;
 const MIB: u64 = 1024 * 1024;
 /// How often a room that is open is looked at for a keyboard that a program makes
 const LOOKS: Duration = Duration::from_millis(50);
+/// Looks between two at the real keyboards, one of which may be connected meanwhile
+const LOOKS_AT_REAL: u32 = 20;
+/// How long the panel's first word may wait for the keyboards to be connected again, which follows the switch of the screen
+const READY: Duration = Duration::from_secs(30);
+/// Longer than the unit gives its last step (`TimeoutStopSec=`)
+const ENDS_WITHIN: Duration = Duration::from_secs(45);
 const NEEDS: u64 = 1536 * MIB;
 const MOST: u64 = 3072 * MIB;
 
 fn unit(terminal: u32) -> String {
     format!("{}@{terminal}.service", wire::ACCOUNT)
+}
+
+/// What could reach the keyboards as the room was asked for
+struct Before {
+    channels: Vec<Channel>,
+    /// A keyboard's USB node could be opened, which nothing here takes back
+    usb: bool,
+    real: BTreeSet<PathBuf>,
 }
 
 struct Open {
@@ -51,6 +67,8 @@ struct Open {
     manager: String,
     warnings: Vec<&'static str>,
     file: Option<OwnedFd>,
+    /// The screen is held, and what could be connected again has been: the panel is answered from here on, and starts the browser then
+    ready: bool,
     /// The mark has been given, which happens once: the panel asks before there is a browser
     greeted: bool,
     began: Instant,
@@ -122,6 +140,20 @@ fn put(name: &str, mode: u32, text: &str) -> io::Result<()> {
     fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(path)?.write_all(text.as_bytes())
 }
 
+/// The computer's own addresses that names are asked of, from a `resolv.conf`: the only ones of its own the room may reach
+fn own_resolvers(text: &str) -> Vec<IpAddr> {
+    text.lines().filter_map(|line| line.trim().strip_prefix("nameserver")?.trim().parse().ok()).filter(IpAddr::is_loopback).collect()
+}
+
+/// Gives back what was silenced for a room
+fn give_back() {
+    let silenced = Path::new(FOLDER).join("silenced");
+    for name in fs::read_to_string(&silenced).unwrap_or_default().lines() {
+        keyboards::give_back(name);
+    }
+    let _ = fs::remove_file(silenced);
+}
+
 /// Whether one more may be opened now, by when the others were
 fn not_too_often(openings: &mut VecDeque<Instant>, now: Instant) -> bool {
     openings.retain(|when| now.duration_since(*when) < OPENINGS_IN);
@@ -158,6 +190,14 @@ impl Rooms {
         Rooms { state: Mutex::default(), uid }
     }
 
+    /// As the service starts. No room outlives the service that watches it, so whatever an earlier one left held, killed between two
+    /// steps, is let go here.
+    pub fn begin(&self) {
+        kill_all(self.uid);
+        let _ = seat::let_go();
+        give_back();
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         // A thread that panicked aborts the process (`panic = "abort"`), so this is only a test's
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -180,14 +220,16 @@ impl Rooms {
                     return json!({"ok": true, "busy": true});
                 }
                 let Some(account) = Account::find(uid) else { return refuse("refused") };
-                let warnings = keyboards::warnings(&account);
+                let warnings = keyboards::warnings(&account, &keyboards::virtual_inputs());
                 let state = self.state();
                 let last = state.last.as_ref().filter(|last| last.uid == uid);
                 json!({"ok": true, "busy": state.taken, "warnings": warnings,
                     "last": last.map(|last| json!({"number": last.number, "why": last.why, "saved": last.saved, "offered": last.offered}))})
             }
             FromPerson::Open { manager, look, anyway } => {
-                if !wire::valid_manager(&manager) || file.as_ref().is_some_and(|file| !wire::may_enter(file)) {
+                let may = wire::valid_manager(&manager) && file.as_ref().is_none_or(wire::may_enter);
+                let file = file.map(Handed::new);
+                if !may {
                     return refuse("bad-request");
                 }
                 // Before anything is taken, so that an account that is not at the screen keeps nobody from a room
@@ -206,11 +248,9 @@ impl Rooms {
                     Ok(answer) => answer,
                     Err(why) => {
                         let mut state = self.state();
-                        let open = state.open.take();
+                        state.open = None;
                         state.taken = false;
                         drop(state);
-                        // Closing the file it came with may take as long as that file's own file system likes
-                        drop(open);
                         refuse(why)
                     }
                 }
@@ -218,7 +258,7 @@ impl Rooms {
         }
     }
 
-    fn open(&'static self, session: Session, manager: String, look: Look, anyway: bool, file: Option<OwnedFd>) -> Result<Value, &'static str> {
+    fn open(&'static self, session: Session, manager: String, look: Look, anyway: bool, file: Option<Handed>) -> Result<Value, &'static str> {
         let uid = session.uid;
         let person = Account::find(uid).ok_or("refused")?;
         // It may still hold what is free, to clear it. This room's own end does that again, for all of it.
@@ -226,15 +266,21 @@ impl Rooms {
         if memory("MemAvailable") < NEEDS {
             return Err("memory");
         }
-        let warnings = keyboards::warnings(&person);
+        // Listed once: what is told of here is all that goes on typing in the room, and `watch` silences every other device, one that
+        // comes after this line among them
+        let virtuals = keyboards::virtual_inputs();
+        let warnings = keyboards::warnings(&person, &virtuals);
         if !warnings.is_empty() && !anyway {
             return Ok(json!({"ok": false, "why": "warnings", "warnings": warnings})).inspect(|_| self.state().taken = false);
         }
+        let known: BTreeSet<String> = virtuals.into_iter().filter(|name| keyboards::types(name)).collect();
+        let file = match file {
+            Some(file) => Some(bring::copied(&person, file).ok_or("file")?),
+            None => None,
+        };
         let terminal = seat::free_terminal().ok_or("failed")?;
-        // Those that are there have been told of, or cannot type
-        let known = keyboards::virtual_inputs();
         // Asked now, since the switch takes the rights away and leaves the handles
-        let channels = keyboards::open_to(&person);
+        let before = Before { channels: keyboards::open_to(&person), usb: keyboards::usb_keyboard_open_to(&person), real: keyboards::real_keyboards() };
         self.prepare(&session, &look).ok_or("failed")?;
         let unit = unit(terminal);
         {
@@ -242,7 +288,7 @@ impl Rooms {
             state.count = next_number(state.count);
             state.openings.push_back(Instant::now());
             let result = Outcome { uid, number: state.count, why: "failed", ..Outcome::default() };
-            state.open = Some(Open { person, session: session.id.clone(), unit: unit.clone(), manager, warnings, file, greeted: false, began: Instant::now(), sign: None, saves: 0, result, ending: None });
+            state.open = Some(Open { person, session: session.id.clone(), unit: unit.clone(), manager, warnings, file, ready: false, greeted: false, began: Instant::now(), sign: None, saves: 0, result, ending: None });
         }
         // Reset, or a room that failed before would count against systemd's own limit
         run(SYSTEMCTL, &["reset-failed", &unit]);
@@ -251,7 +297,7 @@ impl Rooms {
             let _ = seat::let_go();
             return Err("failed");
         }
-        thread::spawn(move || self.watch(terminal, &channels, known));
+        thread::spawn(move || self.watch(terminal, &before, known));
         Ok(json!({"ok": true}))
     }
 
@@ -261,7 +307,14 @@ impl Rooms {
         put("back", 0o600, &format!("{} {}\n", session.id, session.terminal)).ok()?;
         put("room.env", 0o600, &look.environment()).ok()?;
         let most = MOST.min(memory("MemTotal") / 2);
-        run(SYSTEMCTL, &["set-property", "--runtime", &format!("user-{}.slice", self.uid), "MemorySwapMax=0", "MemoryZSwapMax=0", &format!("MemoryMax={most}"), "TasksMax=1024"]).map(|_| ())
+        // The person's own services listen on this computer's addresses, often with no password. Names are still asked of it: of
+        // systemd-resolved, and of whatever else /etc/resolv.conf names.
+        let mut allowed = String::from("IPAddressAllow=127.0.0.53 127.0.0.54");
+        for address in own_resolvers(&fs::read_to_string("/etc/resolv.conf").unwrap_or_default()) {
+            allowed.push_str(&format!(" {address}"));
+        }
+        let (slice, most) = (format!("user-{}.slice", self.uid), format!("MemoryMax={most}"));
+        run(SYSTEMCTL, &["set-property", "--runtime", &slice, "MemorySwapMax=0", "MemoryZSwapMax=0", &most, "TasksMax=1024", "IPAddressDeny=127.0.0.0/8 ::1/128", &allowed]).map(|_| ())
     }
 
     /// The room's session on this terminal, with nothing of it able to be swapped
@@ -275,12 +328,15 @@ impl Rooms {
     }
 
     /// From the start to the end of one room. `release` has put the computer back by the time the unit is no longer active.
-    fn watch(&self, terminal: u32, channels: &[PathBuf], mut known: BTreeSet<String>) {
+    fn watch(&self, terminal: u32, before: &Before, mut known: BTreeSet<String>) {
         let unit = unit(terminal);
         let active = || run(SYSTEMCTL, &["show", "-p", "ActiveState", "--value", &unit]).is_some_and(|state| matches!(state.trim(), "active" | "activating" | "reloading"));
         let began = Instant::now();
         let mut shown = false;
+        // Before the room is on the screen, and again and again until it is
+        self.silence_new(&mut known);
         while !self.is_up(terminal) && began.elapsed() < Duration::from_secs(20) && active() {
+            self.silence_new(&mut known);
             shown = shown || seat::show(self.uid, terminal);
             thread::sleep(Duration::from_millis(100));
         }
@@ -291,17 +347,29 @@ impl Rooms {
         } else if !held {
             self.end("failed");
         } else {
-            let failed = channels.iter().filter(|device| device.exists() && keyboards::connect_again(device).is_err()).count();
-            if failed > 0 && let Some(open) = &mut self.state().open {
-                open.warnings.push("keyboard-channel");
-            }
+            let failed: Vec<&Channel> = before.channels.iter().filter(|channel| channel.device.exists() && keyboards::connect_again(&channel.device).is_err()).collect();
             if let Some(open) = &mut self.state().open {
+                if before.usb || failed.iter().any(|channel| !channel.security_key) {
+                    open.warnings.push("keyboard-channel");
+                }
+                if failed.iter().any(|channel| channel.security_key) {
+                    open.warnings.push("security-key");
+                }
                 open.began = Instant::now();
+                open.ready = true;
             }
+            let mut looks = 0;
             // The room's processes are what the kernel says of them; systemd is asked only once they are gone
             while lives(self.uid) || active() {
-                if self.typed_into(&mut known) {
-                    self.end("typed");
+                self.silence_new(&mut known);
+                looks = (looks + 1) % LOOKS_AT_REAL;
+                if looks == 0 && !keyboards::real_keyboards().is_subset(&before.real) {
+                    // It may well be the person's own, so it is told of and goes on typing
+                    if let Some(open) = &mut self.state().open
+                        && !open.warnings.contains(&"new-keyboard")
+                    {
+                        open.warnings.push("new-keyboard");
+                    }
                 }
                 let late = self.state().open.as_ref().is_some_and(|open| open.ending.is_none() && overdue(open.began, open.sign, Instant::now()));
                 if late {
@@ -310,32 +378,40 @@ impl Rooms {
                 thread::sleep(LOOKS);
             }
         }
-        // Waits for a stop that is under way, the unit's last step included
+        // Waits for a stop that is under way, the unit's last step included, which takes the files of this room away by their names: the
+        // next room has files of the same names, and does not open before that
+        let ending = Instant::now();
         run(SYSTEMCTL, &["stop", &unit]);
+        while ending.elapsed() < ENDS_WITHIN && !run(SYSTEMCTL, &["show", "-p", "ActiveState", "--value", &unit]).is_some_and(|state| matches!(state.trim(), "inactive" | "failed")) {
+            thread::sleep(Duration::from_millis(200));
+        }
         // Done by the unit's last step too, and once more here in case that was cut short: a screen that stays held is a lost computer
         let _ = seat::let_go();
+        give_back();
         let Some(open) = self.state().open.take() else { return };
-        let Open { mut result, ending, file, .. } = open;
-        drop(file);
+        let Open { mut result, ending, .. } = open;
         result.why = ending.unwrap_or("ended");
         let mut state = self.state();
         state.last = Some(result);
         state.taken = false;
     }
 
-    /// Silences what programs made since `known`, and says whether any of it can type or click
-    fn typed_into(&self, known: &mut BTreeSet<String>) -> bool {
+    /// Silences every device a program made that is not `known`, and ends the room if one of them can type, or could not be silenced
+    fn silence_new(&self, known: &mut BTreeSet<String>) {
         let new: Vec<String> = keyboards::virtual_inputs().difference(known).cloned().collect();
         let mut types = false;
         for name in new {
-            if keyboards::silence(&name) {
+            let silenced = keyboards::silence(&name);
+            if silenced {
                 // Kept for `release`, which gives them back however the room ends
                 let _ = fs::OpenOptions::new().append(true).create(true).mode(0o600).open(Path::new(FOLDER).join("silenced")).and_then(|mut file| writeln!(file, "{name}"));
             }
-            types |= keyboards::types(&name);
+            types |= keyboards::types(&name) || !(silenced || keyboards::is_silent(&name));
             known.insert(name);
         }
-        types
+        if types {
+            self.end("typed");
+        }
     }
 
     fn end(&self, why: &'static str) {
@@ -371,12 +447,20 @@ impl Rooms {
     pub fn room_asks(&self, stream: &mut UnixStream, room: u64, request: FromRoom) -> io::Result<()> {
         let mut with = None;
         let answer = match request {
-            FromRoom::Hello {} => self
-                .of(room, |open| {
-                    let mark = if std::mem::replace(&mut open.greeted, true) { None } else { mark_of(open.person.uid) };
-                    json!({"ok": true, "manager": open.manager, "mark": mark, "warnings": open.warnings, "file": open.file.is_some()})
-                })
-                .unwrap_or_else(|| refuse("closed")),
+            FromRoom::Hello {} => {
+                // Nothing is typed in the room, and no sign-in begins, before a program's hold on the keyboards and keys has ended
+                let asked = Instant::now();
+                while asked.elapsed() < READY && self.of(room, |open| !open.ready && open.ending.is_none()) == Some(true) {
+                    thread::sleep(LOOKS);
+                }
+                let answer = self.of(room, |open| {
+                    open.ready.then(|| {
+                        let mark = if std::mem::replace(&mut open.greeted, true) { None } else { mark_of(open.person.uid) };
+                        json!({"ok": true, "manager": open.manager, "mark": mark, "warnings": open.warnings, "file": open.file.is_some()})
+                    })
+                });
+                answer.flatten().unwrap_or_else(|| refuse("closed"))
+            }
             FromRoom::Alive { idle } => {
                 let warnings = self.of(room, |open| {
                     open.sign = Some(Instant::now());
@@ -441,9 +525,7 @@ pub fn release(uid: u32) {
     // These two run no program and wait for nothing, so that however little time this is given, the screen is free
     kill_all(uid);
     let _ = seat::let_go();
-    for name in fs::read_to_string(Path::new(FOLDER).join("silenced")).unwrap_or_default().lines() {
-        keyboards::give_back(name);
-    }
+    give_back();
     let back = fs::read_to_string(Path::new(FOLDER).join("back")).unwrap_or_default();
     let mut words = back.split_ascii_whitespace();
     if let (Some(session), Some(terminal)) = (words.next(), words.next().and_then(|number| number.parse().ok())) {
@@ -452,7 +534,7 @@ pub fn release(uid: u32) {
     run(SYSTEMCTL, &["stop", &format!("user-{uid}.slice")]);
     // Again from the start, if it is still at an earlier room's
     run(SYSTEMCTL, &["restart", "--no-block", CLEAR]);
-    for name in ["back", "person", "room.env", "silenced"] {
+    for name in ["back", "person", "room.env"] {
         let _ = fs::remove_file(Path::new(FOLDER).join(name));
     }
 }
@@ -481,6 +563,12 @@ mod tests {
         let after = |seconds| start + Duration::from_secs(seconds);
         assert!(!overdue(start, None, after(44)) && overdue(start, None, after(46)));
         assert!(!overdue(start, Some(after(50)), after(58)) && overdue(start, Some(after(50)), after(59)));
+    }
+
+    #[test]
+    fn only_the_computers_own_resolvers_are_let_through() {
+        let text = "# made by hand\nnameserver 127.0.0.1\n nameserver ::1\nnameserver 192.0.2.1\nnameserver 127.0.0.1 x\nsearch 127.0.0.2\n";
+        assert_eq!(own_resolvers(text), ["127.0.0.1".parse::<IpAddr>().unwrap(), "::1".parse().unwrap()]);
     }
 
     #[test]

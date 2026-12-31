@@ -82,6 +82,7 @@ fn refusal_words(why: &str) -> String {
         "busy" => t!("A safe room is open already, or is still being cleaned up."),
         "too-often" => t!("Three rooms were opened in ten minutes. Wait a little before the next one."),
         "memory" => t!("There is not enough free memory for a safe room. Close some apps and try again."),
+        "file" => t!("The file you chose could not be read in time. Copy it to a disk of this computer and choose that one."),
         "gone" => t!("The safe room's service did not answer."),
         _ => t!("The safe room could not be opened. Nothing was left behind."),
     }
@@ -193,9 +194,9 @@ impl Desk {
 
         let limits = ui::vbox(8, &[]);
         for line in [
-            t!("Your screen changes to the room and comes back when you close it. Your apps keep running behind it, and hear nothing of it."),
+            t!("Your screen changes to the room and comes back when you close it. Your apps keep running behind it."),
             t!("The first time, you pick a picture and a word. The real room always shows them: without them, type no password."),
-            t!("It does not protect you from a program that already runs as root, from a camera or a device on your keyboard's cable, or from the password manager itself."),
+            t!("It does not protect you from a program that already runs as root, from a camera, a microphone or a device on your keyboard's cable, or from the password manager itself."),
             t!("The network guard does not ask before the room's browser connects, and Firefox itself fetches its lists of dangerous sites and bad certificates from Google and Mozilla."),
             t!("The room closes by itself after five minutes in which nobody touches anything, and when the computer sleeps."),
         ] {

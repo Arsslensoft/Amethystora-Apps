@@ -43,6 +43,15 @@ pub fn valid_session(id: &str) -> bool {
     (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+/// Whether logind has a session of this account's, by the file it keeps for each: asked for every connection, so no program is run
+pub fn logged_in(uid: u32) -> bool {
+    fs::read_to_string(format!("/run/systemd/users/{uid}")).is_ok_and(|state| has_session(&state))
+}
+
+fn has_session(state: &str) -> bool {
+    state.lines().any(|line| line.strip_prefix("SESSIONS=").is_some_and(|sessions| !sessions.trim().is_empty()))
+}
+
 /// The desktop session on the screen now, if a person's is and it is not locked: nobody asks for a room from behind a lock
 pub fn at_the_screen() -> Option<Session> {
     let id = run("/usr/bin/loginctl", &["show-seat", "seat0", "-p", "ActiveSession", "--value"])?;
@@ -146,6 +155,12 @@ mod tests {
         assert_eq!(first_free(0b0000_0000_0000_0111), Some(7));
         assert_eq!(first_free(0b0000_0001_1000_0111), Some(9));
         assert_eq!(first_free(0b0001_1111_1000_0001), None);
+    }
+
+    #[test]
+    fn an_account_with_no_session_is_not_here() {
+        assert!(has_session("NAME=a\nSTATE=active\nSESSIONS=2 c1\n"));
+        assert!(!has_session("NAME=a\nSTATE=lingering\nSESSIONS=\n") && !has_session("") && !logged_in(u32::MAX));
     }
 
     #[test]

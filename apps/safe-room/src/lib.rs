@@ -31,6 +31,8 @@ fn warning_words(warning: &str) -> Option<String> {
         "docker-group" => Some(t!("Your account is in the group “docker”, so every program you run can act as root, and root can read the room.")),
         "virtual-keyboard" => Some(t!("A program has made a keyboard or mouse of its own, as programs that change keys do. It could type in the room, and read what you type.")),
         "keyboard-channel" => Some(t!("A program on your desktop may still read a keyboard here, since it could not be connected again. Unplug the keyboard and plug it back in before you type a password.")),
+        "security-key" => Some(t!("A program on your desktop may still reach your security key, since it could not be connected again. Unplug the key and plug it back in before you use it.")),
+        "new-keyboard" => Some(t!("A keyboard or mouse was connected while this room was open. If that was not you, type nothing more and close the room.")),
         _ => None,
     }
 }
