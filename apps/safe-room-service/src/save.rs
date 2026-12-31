@@ -49,14 +49,14 @@ pub fn as_person(account: &Account, bytes: Vec<u8>) -> Option<String> {
     if said.is_none() {
         let _ = child.kill();
     }
-    finished(&mut child).then_some(())?;
+    finished(child).then_some(())?;
     let said = said?;
     let name = said.trim_end_matches('\n');
     (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_string())
 }
 
 /// Whether it ended well. It has said all it had to say, or has been killed, so it is given a moment and no more.
-fn finished(child: &mut Child) -> bool {
+fn finished(mut child: Child) -> bool {
     for _ in 0..50 {
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
@@ -65,7 +65,8 @@ fn finished(child: &mut Child) -> bool {
         }
     }
     let _ = child.kill();
-    let _ = child.wait();
+    // One that waits for a disk of the person's own making may never die, and nothing here waits for it
+    let _ = std::thread::Builder::new().spawn(move || child.wait());
     false
 }
 

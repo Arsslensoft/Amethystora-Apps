@@ -2,6 +2,7 @@
 //!
 //!   amethystora-safe-room-service            run (amethystora-safe-room-service.service, started by its socket)
 //!   amethystora-safe-room-service release    put the screen back: the room's unit runs it however the room ends
+//!   amethystora-safe-room-service copy       as the person: a file they bring in, from standard input to standard output
 //!   amethystora-safe-room-service write      as the person: an encrypted archive on standard input, into their Downloads
 //!
 //! It is gone again half a minute after nothing needs it. A connection has a thread of its own, and the person's programs and the room
@@ -14,7 +15,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use amethystora_safe_room_service::room::{self, Rooms};
-use amethystora_safe_room_service::{save, wire};
+use amethystora_safe_room_service::{bring, save, seat, wire};
 
 /// Connections at once: of the room, of everybody else, and of one account among them
 const MOST_ROOM: usize = 8;
@@ -32,12 +33,13 @@ fn connected() -> MutexGuard<'static, Vec<u32>> {
     CONNECTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A place for one more connection of this account, if it may have one
-fn enter(connected: &mut Vec<u32>, uid: u32, room: u32) -> bool {
+/// A place for one more connection of this account, if it may have one. `here`: somebody is logged in to it. The accounts of a person's
+/// containers have numbers of their own, and would each count as one more person.
+fn enter(connected: &mut Vec<u32>, uid: u32, room: u32, here: bool) -> bool {
     let own = connected.iter().filter(|other| **other == uid).count();
     let others = connected.iter().filter(|other| **other != room).count();
     // The room, or an account a person logs in to
-    let may = if uid == room { own < MOST_ROOM } else { uid >= 1000 && own < MOST_EACH && others < MOST };
+    let may = if uid == room { own < MOST_ROOM } else { uid >= 1000 && here && own < MOST_EACH && others < MOST };
     if may {
         connected.push(uid);
     }
@@ -87,6 +89,7 @@ fn listen() -> Result<(), String> {
     unsafe { libc::fcntl(HANDED, libc::F_SETFD, libc::FD_CLOEXEC) };
     let uid = room_uid().ok_or("there is no account amethystora-safe-room")?;
     let rooms: &'static Rooms = Box::leak(Box::new(Rooms::new(uid)));
+    rooms.begin();
     let mut last = Instant::now();
     loop {
         let mut wait = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
@@ -105,7 +108,7 @@ fn listen() -> Result<(), String> {
         };
         last = Instant::now();
         let Some(peer) = wire::peer_uid(&stream) else { continue };
-        if !enter(&mut connected(), peer, uid) {
+        if !enter(&mut connected(), peer, uid, peer == uid || seat::logged_in(peer)) {
             continue;
         }
         let room = rooms.now();
@@ -123,8 +126,9 @@ fn main() -> ExitCode {
     let result = match std::env::args().nth(1).as_deref() {
         None => listen(),
         Some("release") => room_uid().map(room::release).ok_or_else(|| "there is no account amethystora-safe-room".into()),
+        Some("copy") => bring::copy().map_err(|error| error.to_string()),
         Some("write") => save::write().map_err(|error| error.to_string()),
-        Some(_) => Err("usage: amethystora-safe-room-service [release | write]".into()),
+        Some(_) => Err("usage: amethystora-safe-room-service [release | copy | write]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -142,14 +146,16 @@ mod tests {
     #[test]
     fn one_account_leaves_places_for_the_others() {
         let mut connected = Vec::new();
-        assert_eq!((0..10).filter(|_| enter(&mut connected, 1000, 848)).count(), MOST_EACH);
-        assert!(enter(&mut connected, 1001, 848));
-        assert!(!enter(&mut connected, 0, 848) && !enter(&mut connected, 33, 848));
+        assert_eq!((0..10).filter(|_| enter(&mut connected, 1000, 848, true)).count(), MOST_EACH);
+        assert!(enter(&mut connected, 1001, 848, true));
+        assert!(!enter(&mut connected, 0, 848, true) && !enter(&mut connected, 33, 848, true));
+        // A container's
+        assert!(!enter(&mut connected, 524_288, 848, false));
         for uid in 1002..1100 {
-            enter(&mut connected, uid, 848);
+            enter(&mut connected, uid, 848, true);
         }
         assert_eq!(connected.len(), MOST);
         // And all of them leave the room its own
-        assert_eq!((0..20).filter(|_| enter(&mut connected, 848, 848)).count(), MOST_ROOM);
+        assert_eq!((0..20).filter(|_| enter(&mut connected, 848, 848, false)).count(), MOST_ROOM);
     }
 }

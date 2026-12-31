@@ -8,7 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -72,6 +72,8 @@ struct Panel {
     read: RefCell<HashMap<String, WasRead>>,
     reading: Cell<bool>,
     busy: Cell<bool>,
+    /// The one that came from the desktop, where any program could have made it
+    brought: Cell<Option<&'static str>>,
     /// The files that left the room whole, encrypted or to the Vault, as they were then
     kept: RefCell<Vec<Held>>,
     /// The last time the compositor said how long nobody has touched anything
@@ -141,14 +143,16 @@ fn left_words(left: &Left) -> Vec<String> {
         .collect()
 }
 
-/// The file the person brought in, copied from the descriptor to the room's folder
-fn bring_in(folder: &Path) -> Option<()> {
+/// The file the person brought in, copied from the descriptor to the room's folder, and the name it has there
+fn bring_in(folder: &Path) -> Option<&'static str> {
     let (_, came) = ask(&FromRoom::File {}, None, &[]);
     let mut bytes = Zeroizing::new(Vec::new());
     fs::File::from(came?).take(MAX_FILE + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= MAX_FILE).then_some(())?;
     let name = if bytes.starts_with(&SEVEN_ZIP) { "brought-in.7z" } else if bytes.starts_with(b"PK") { "brought-in.zip" } else { "brought-in.csv" };
-    fs::write(folder.join(name), &*bytes).ok()
+    // Never over a file a page saved under this name
+    fs::OpenOptions::new().write(true).create_new(true).open(folder.join(name)).and_then(|mut file| file.write_all(&bytes)).ok()?;
+    Some(name)
 }
 
 fn status(words: &str, class: &str) -> gtk::Label {
@@ -208,6 +212,7 @@ impl Panel {
                 read: RefCell::default(),
                 reading: Cell::default(),
                 busy: Cell::default(),
+                brought: Cell::default(),
                 kept: RefCell::default(),
                 heard: Cell::new(Instant::now()),
                 beating: Cell::default(),
@@ -326,7 +331,11 @@ impl Panel {
         if hello["file"] == json!(true) {
             // By itself: the file's own disk may be slow, or a network's
             let folder = self.folder.clone();
-            if gio::spawn_blocking(move || bring_in(&folder)).await.ok().flatten().is_none() {
+            let name = gio::spawn_blocking(move || bring_in(&folder)).await.ok().flatten();
+            self.brought.set(name);
+            if name.is_some() {
+                self.draw();
+            } else {
                 self.say(&t!("The file you brought could not be copied into the room."), "bad");
             }
         }
@@ -527,6 +536,7 @@ impl Panel {
                 Some(Ok(export)) => t!("{count, plural, =0 {No login in it} one {# login} other {# logins}}", count = export.logins.len()),
                 Some(Err(problem)) => problem_words(*problem),
             };
+            let about = if self.brought.get() == Some(file.name.as_str()) { format!("{} {about}", t!("Brought in from your desktop.")) } else { about };
             let left = match &read {
                 Some(Ok(export)) => left_words(&export.left),
                 _ => Vec::new(),
