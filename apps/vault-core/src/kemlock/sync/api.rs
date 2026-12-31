@@ -375,12 +375,14 @@ impl<'a> KemApi<'a> {
         Ok(answer)
     }
 
-    /// Whether the server lists a feature, by the config read for this object or one read now
+    /// Whether the server lists a feature, by the config read for this object or one read now. A config that can't be read
+    /// says nothing about the server's features: that passes, and is never taken for a server without them
     pub fn offers(&mut self, feature: &str) -> Result<bool, Problem> {
         if self.features.is_none() {
             self.config()?;
         }
-        Ok(self.features.as_ref().is_some_and(|features| features.iter().any(|have| have == feature)))
+        let features = self.features.as_ref().ok_or(Problem::ServerDown)?;
+        Ok(features.iter().any(|have| have == feature))
     }
 
     /// The last message of a sign-in, whose device may say what this vault can do. A server that no longer knows that member

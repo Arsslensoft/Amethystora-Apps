@@ -276,6 +276,20 @@ fn a_server_that_stopped_keeping_second_keys_is_served_without_one() {
     assert!(refresh.get("deviceProof").is_none());
 }
 
+#[test]
+fn a_config_that_cannot_be_read_stops_nothing_for_good() {
+    let mut server = keeping_second_keys();
+    let mut client = Client::connect(&mut server, EMAIL);
+    // A proxy's page, or anything else that is not the server's answer
+    server.config_override = Some((404, serde_json::json!({})));
+    client.access = None;
+    server.seen.clear();
+    assert_eq!(client.sync(&mut server).problem, Some(Problem::ServerDown));
+    assert_eq!(server.requests_to("/auth/token"), 0, "no refresh without knowing whether it needs its proof");
+    server.config_override = None;
+    assert!(client.sync(&mut server).problem.is_none());
+}
+
 // --- Passkeys, which this vault shows none of -------------------------------------------------------------------------------------
 
 #[test]
