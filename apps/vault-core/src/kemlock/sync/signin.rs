@@ -6,11 +6,13 @@
 //! is kept here: a failure leaves nothing behind, and the master password is never an argument past `derive`.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
+use crate::kemlock::bundle;
 use crate::kemlock::conv::{Uuid, b64_decode, b64_encode};
 use crate::kemlock::device_proof::SecondKey;
 use crate::kemlock::keys::{auth_secret, password_wrap_key, unwrap_root_key};
@@ -42,6 +44,33 @@ pub struct Memory {
     pub strong: bool,
     /// The account's signing keys were of the stronger kind: older ones are not accepted again
     pub sig2: bool,
+    /// The newest keys seen of each account, by its id (`crypto.md`, "Going back to older keys")
+    pub keys: BTreeMap<String, KeyMark>,
+    /// The person chose to go on with older keys: what the server hands out now replaces what is remembered
+    #[serde(skip)]
+    pub older_keys_accepted: bool,
+}
+
+/// The keys of an account as they were seen: their version, and the fingerprint of their bundle in hex
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyMark {
+    pub version: u32,
+    pub fingerprint: String,
+}
+
+impl Memory {
+    /// Holds the keys of an opened account against the newest seen, then keeps them as the newest. Older ones, or other ones
+    /// under the same version, are refused unless the person chose to go on. The first ones seen are taken as they are
+    fn see_keys(&mut self, account: &str, version: u32, public_bundle: &[u8], sig2: bool) -> Result<(), Problem> {
+        let served = KeyMark { version, fingerprint: crate::seal::hex(&bundle::fingerprint(public_bundle)) };
+        let older = self.keys.get(account).is_some_and(|newest| version < newest.version || (version == newest.version && served.fingerprint != newest.fingerprint));
+        if (older || (self.sig2 && !sig2)) && !self.older_keys_accepted {
+            return Err(Problem::Kemlock(word::KEYS_OLDER));
+        }
+        self.sig2 = sig2;
+        self.keys.insert(account.to_string(), served);
+        Ok(())
+    }
 }
 
 /// A second step the person gave: `totp` or `recovery` and its code, or, for a login that kept what it needed
@@ -583,10 +612,7 @@ fn finish(api: &mut KemApi<'_>, attempt: &Attempt<'_>, master: Key, proven: Prov
     // After a re-check a wrap that does not open is asked for again, never called damage
     let root = unwrap_root_key(&wrapped, &wrap, &account_id, key_version, attempt.secret_key).map_err(|_| if changed.is_some() { Problem::LoginExpired } else { Problem::CannotOpen })?;
     let Account { sig_public, .. } = account::open(&root, &account_id, key_version, &bundle, &signature, &sealed)?;
-    if sig_public.kind() == 1 && attempt.memory.borrow().sig2 {
-        return Err(Problem::Kemlock(word::KEYS_OLDER));
-    }
-    attempt.memory.borrow_mut().sig2 |= sig_public.kind() == 2;
+    attempt.memory.borrow_mut().see_keys(&account_id.to_string(), key_version, &bundle, sig_public.kind() == 2)?;
 
     // The move to the stronger sign-in, when the password sign-in that proved the server was granted it
     let grant = tokens.move_grant.take().or_else(|| proven.move_grant.clone());

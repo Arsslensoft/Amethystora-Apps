@@ -671,6 +671,17 @@ impl FakeKemlock {
         id
     }
 
+    /// Other private keys and another bundle under the same root key and key version, as a server restored from a backup may
+    /// hand them out
+    pub fn replace_account_keys(&mut self, email: &str) {
+        let account = self.account_mut(email);
+        let private = PrivateKeys::generate();
+        let bundle = Bundle { account_id: account.id, key_version: account.key_version, kx1: private.kx1.public_key(), signing: private.signing.public_key() };
+        account.public_bundle = bundle.to_bytes();
+        account.bundle_signature = bundle.sign(&private.signing).expect("the bundle signs");
+        account.sealed_private_keys = private.seal(&user_key(account.root.as_ref().expect("a root key")), &account.id, account.key_version);
+    }
+
     /// The account's second step is an authenticator that shows `code` now (`TOTP_CODE`): a code is accepted once
     pub fn require_totp(&mut self, email: &str, code: &str) {
         let account = self.account_mut(email);

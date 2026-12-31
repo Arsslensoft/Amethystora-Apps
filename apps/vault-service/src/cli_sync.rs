@@ -615,7 +615,7 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
                 break;
             },
             // What weakens the protection is offered to a person at a terminal, once, and the service asks again before it does it
-            word @ ("server-changed" | "sign-in-downgrade" | "wrong-password-pinned") if !moving && std::io::stdin().is_terminal() && request.get("server_restored").is_none() && request.get("server_set_up_again").is_none() => {
+            word @ ("server-changed" | "sign-in-downgrade" | "wrong-password-pinned") if !moving && std::io::stdin().is_terminal() && request.get("server_restored").is_none() && request.get("server_set_up_again").is_none() && request.get("older_keys_accepted").is_none() => {
                 let again = word == "server-changed";
                 eprintln!("{}", problem_text(args, &answer));
                 // Before the question: a wrong Secret Key, or another account, looks the same as a restored server here
@@ -630,6 +630,21 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
                     return Err(refusal_code(&answer));
                 }
                 request[if again { "server_set_up_again" } else { "server_restored" }] = json!(true);
+            }
+            "keys-older" if !moving && std::io::stdin().is_terminal() && request.get("older_keys_accepted").is_none() => {
+                eprintln!("{}", problem_text(args, &answer));
+                eprintln!("{}", said(args, "say-sync-older-keys-warning", "Only continue if you know this server was restored from a backup: ask whoever runs it. Going on trusts the older keys again, also ones that were replaced because somebody else got them.", &[]));
+                let typed = kept(&mut talk, || plain(&said(args, "say-sync-older-keys", "Go on with the older keys: type yes to do that, or press Enter to stop: ", &[])));
+                if typed.as_deref() != Some("yes") {
+                    return Err(refusal_code(&answer));
+                }
+                // What was said yes to before this is done and kept, and a code that was typed is spent
+                if let Some(request) = request.as_object_mut() {
+                    for done in ["server_restored", "server_set_up_again", "two_factor"] {
+                        request.remove(done);
+                    }
+                }
+                request["older_keys_accepted"] = json!(true);
             }
             _ => {
                 eprintln!("{}", problem_text(args, &answer));

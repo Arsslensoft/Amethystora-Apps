@@ -1321,3 +1321,30 @@ fn an_account_that_moved_is_signed_in_the_older_way_again_only_once_the_person_s
     assert_eq!(answer["ok"], json!(true), "{answer}");
     assert_eq!(rig.outside.said.lock().unwrap().asked.last().unwrap().message, say::SYNC_RESTORED);
 }
+
+#[test]
+fn other_keys_for_an_account_are_taken_only_once_the_person_says_to_go_on() {
+    let rig = rig("kem-older-keys", Settings::default());
+    rig.set_up();
+    let off = || {
+        rig.synced();
+        rig.settle();
+        assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+        until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    };
+    assert_eq!(rig.connect()["ok"], json!(true));
+    off();
+    rig.kem.lock().unwrap().replace_account_keys(EMAIL);
+    // What was seen is remembered after the connection ended
+    let answer = rig.connect();
+    assert_eq!(answer["problem"], json!("keys-older"), "{answer}");
+    let mut go_on = rig.connection_request();
+    go_on["older_keys_accepted"] = json!(true);
+    let answer = rig.talk().ask(go_on);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(rig.outside.said.lock().unwrap().asked.last().unwrap().message, say::SYNC_OLDER_KEYS);
+    // And they are what is remembered from now on
+    off();
+    let answer = rig.connect();
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+}

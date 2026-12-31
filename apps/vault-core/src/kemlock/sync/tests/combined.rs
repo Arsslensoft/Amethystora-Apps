@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::common::*;
 use crate::kemlock::sync::dpop::DpopKey;
 use crate::kemlock::sync::fake::{self, Attack, FakeKemlock, TOTP_CODE};
-use crate::kemlock::sync::signin::{self, Memory, Step};
+use crate::kemlock::sync::signin::{self, KeyMark, Memory, Step};
 use crate::kemlock::sync::word;
 use crate::sync::api::Problem;
 
@@ -48,7 +48,8 @@ fn an_account_on_the_older_sign_in_signs_in_in_one_exchange_and_the_identity_is_
     let mut server = both(false);
     let mut memory = Memory::default();
     connected(remembering(&mut server, &mut memory, |_| {}));
-    assert_eq!(memory, Memory { identity: Some(server.identity_public()), strong: false, sig2: false });
+    assert_eq!((&memory.identity, memory.strong, memory.sig2), (&Some(server.identity_public()), false, false));
+    assert_eq!(memory.keys.len(), 1, "the keys are remembered");
     let sent = starts(&server);
     assert_eq!(sent.len(), 1);
     assert!(sent[0].get("opaque1Request").is_some());
@@ -129,7 +130,7 @@ fn a_moved_account_uses_opaque2_on_a_rolled_back_server_and_nothing_older() {
 #[test]
 fn a_moved_account_is_never_sent_to_a_server_from_before_the_stronger_sign_in() {
     let mut old = server();
-    let mut memory = Memory { identity: None, strong: true, sig2: false };
+    let mut memory = Memory { strong: true, ..Memory::default() };
     assert_eq!(stopped(&mut old, &mut memory), Problem::Kemlock(word::SIGN_IN_DOWNGRADE));
     assert_eq!(old.requests_to("/auth/opaque/"), 0);
 }
@@ -146,6 +147,34 @@ fn a_restored_server_is_signed_in_to_only_after_the_proof_is_forgotten() {
     memory.strong = false;
     connected(remembering(&mut server, &mut memory, |_| {}));
     assert!(memory.strong, "moved again");
+}
+
+#[test]
+fn older_keys_are_refused_until_the_person_goes_on_with_them() {
+    let mut server = server();
+    let id = server.account(EMAIL).id.to_string();
+    let mut memory = Memory::default();
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    let served = memory.keys[&id].clone();
+    assert_eq!(served.version, 1);
+    // Other keys under the same version, a newer version seen before, and stronger keys seen before
+    let other = KeyMark { version: 1, fingerprint: "00".into() };
+    let newer = KeyMark { version: 2, ..served.clone() };
+    for (mark, sig2) in [(other, false), (newer, false), (served.clone(), true)] {
+        memory.keys.insert(id.clone(), mark.clone());
+        memory.sig2 = sig2;
+        let before = memory.clone();
+        assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::KEYS_OLDER));
+        assert_eq!(memory, before, "nothing was lowered");
+        memory.older_keys_accepted = true;
+        connected(remembering(&mut server, &mut memory, |_| {}));
+        assert_eq!((&memory.keys[&id], memory.sig2), (&served, false));
+        memory.older_keys_accepted = false;
+    }
+    // A newer version than the one seen is taken and remembered
+    memory.keys.insert(id.clone(), KeyMark { version: 0, fingerprint: "00".into() });
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(memory.keys[&id], served);
 }
 
 #[test]

@@ -38,7 +38,7 @@ use amethystora_vault_core::sync::address::Server;
 use amethystora_vault_core::sync::api::{self, Http, KdfProblem, NetFailure, Problem, Request as HttpRequest, Response, MOST_BODY};
 use amethystora_vault_core::sync::convert::{CertFacts, Convert, KeyRead, SshForms};
 use amethystora_vault_core::kemlock::sync::moving::crypto::{self, Kdf};
-use amethystora_vault_core::kemlock::sync::signin::Memory;
+use amethystora_vault_core::kemlock::sync::signin::{KeyMark, Memory};
 use amethystora_vault_core::sync::kinds;
 use amethystora_vault_core::sync::map::{self, Local};
 use amethystora_vault_core::sync::merge::{self, Access, Connection, Group, Link, Outcome, CONNECTION_ID, KIND_CONNECTION, KIND_LINK};
@@ -375,6 +375,8 @@ enum Op {
     Restored,
     /// A connection that also forgets the server's identity
     SetUpAgain,
+    /// A connection that also accepts older keys than this vault has seen
+    OlderKeys,
     Move,
 }
 
@@ -701,9 +703,9 @@ fn note_key_used(store: &mut Store, address: &str, email: &str) -> Result<(), Tr
     store.put(KIND_CONNECTION, KEY_USED_ID, KEY_USED_ID, &Value::Null, Approval::Never, &Value::Array(accounts)).map(|_| ())
 }
 
-/// What this vault remembers of the servers and accounts it signed in to: each server's identity key, and whether an account used
-/// the stronger sign-in and keys. Nothing secret, an item of its own like the list above, so that it outlives the connection:
-/// nothing takes any of it away but the person.
+/// What this vault remembers of the servers and accounts it signed in to: each server's identity key, whether an account used
+/// the stronger sign-in and keys, and the newest keys seen of each account. Nothing secret, an item of its own like the list
+/// above, so that it outlives the connection: nothing takes any of it away but the person.
 const MEMORY_ID: &str = "server-memory";
 
 #[derive(Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -712,6 +714,9 @@ struct Memories {
     servers: BTreeMap<String, String>,
     #[serde(default)]
     accounts: Vec<AccountMemory>,
+    /// By account id, so that the same account at another address of its server is held to them too
+    #[serde(default)]
+    keys: BTreeMap<String, KeyMark>,
 }
 
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -740,24 +745,30 @@ fn recall(store: &mut Store, address: &str, email: &str) -> Result<Memory, Troub
     let held = memories(store)?;
     let account = account_name(address, email);
     let of = held.accounts.iter().find(|have| have.account == account);
-    Ok(Memory { identity: held.servers.get(&server_name(address)).cloned(), strong: of.is_some_and(|have| have.strong), sig2: of.is_some_and(|have| have.sig2) })
+    Ok(Memory { identity: held.servers.get(&server_name(address)).cloned(), strong: of.is_some_and(|have| have.strong), sig2: of.is_some_and(|have| have.sig2), keys: held.keys.clone(), older_keys_accepted: false })
 }
 
-/// Adds what a sign-in learned. It never takes anything away, and never puts another identity over one that is held
+/// Adds what a sign-in learned. It never takes anything away and never puts another identity over one that is held; keys go
+/// back to older ones only when the person chose that
 fn remember(store: &mut Store, address: &str, email: &str, memory: &Memory) -> Result<(), Trouble> {
     let mut held = memories(store)?;
     let before = serde_json::to_value(&held).map_err(|_| Trouble::Disk)?;
     if let Some(identity) = &memory.identity {
         held.servers.entry(server_name(address)).or_insert_with(|| identity.clone());
     }
-    if memory.strong || memory.sig2 {
+    for (account, mark) in &memory.keys {
+        if memory.older_keys_accepted || held.keys.get(account).is_none_or(|newest| mark.version > newest.version) {
+            held.keys.insert(account.clone(), mark.clone());
+        }
+    }
+    if memory.strong || memory.sig2 || memory.older_keys_accepted {
         let account = account_name(address, email);
         let at = held.accounts.iter().position(|have| have.account == account).unwrap_or_else(|| {
             held.accounts.push(AccountMemory { account, strong: false, sig2: false });
             held.accounts.len() - 1
         });
         held.accounts[at].strong |= memory.strong;
-        held.accounts[at].sig2 |= memory.sig2;
+        held.accounts[at].sig2 = memory.sig2 || (held.accounts[at].sig2 && !memory.older_keys_accepted);
     }
     if serde_json::to_value(&held).map_err(|_| Trouble::Disk)? == before {
         return Ok(());
@@ -1335,6 +1346,8 @@ struct Attempt {
     /// The person said the server was restored from a backup, or set up again
     restored: bool,
     set_up_again: bool,
+    /// The person chose to go on with older keys than this vault has seen
+    older_keys: bool,
 }
 
 fn attempt(body: &Value) -> Result<Attempt, Value> {
@@ -1396,6 +1409,7 @@ fn attempt(body: &Value) -> Result<Attempt, Value> {
         reconnect: body.get("reconnect") == Some(&json!(true)),
         restored: body.get("server_restored") == Some(&json!(true)),
         set_up_again: body.get("server_set_up_again") == Some(&json!(true)),
+        older_keys: body.get("older_keys_accepted") == Some(&json!(true)),
     })
 }
 
@@ -1431,11 +1445,13 @@ fn connect_next(service: &mut Service, peer: &Rc<Peer>, body: &Value) -> Next {
             return Ok(Next::Answer(refused("already-connected")));
         }
         let (address, email, pin) = (attempt.server.address.clone(), attempt.email.clone(), attempt.pin.clone());
-        let op = match (attempt.restored, attempt.set_up_again) {
-            (false, false) => Op::Connect,
-            (true, false) => Op::Restored,
-            (false, true) => Op::SetUpAgain,
-            (true, true) => return Ok(Next::refuse(Refusal::BadRequest)),
+        // One question a yes: each of these weakens something else
+        let op = match (attempt.restored, attempt.set_up_again, attempt.older_keys) {
+            (false, false, false) => Op::Connect,
+            (true, false, false) => Op::Restored,
+            (false, true, false) => Op::SetUpAgain,
+            (false, false, true) => Op::OlderKeys,
+            _ => return Ok(Next::refuse(Refusal::BadRequest)),
         };
         if service.sync.approved(peer, op, &address, &email, pin.as_deref()) {
             return Ok(start_connect(service, peer, attempt));
@@ -1448,6 +1464,7 @@ fn connect_next(service: &mut Service, peer: &Rc<Peer>, body: &Value) -> Next {
         let message = match op {
             Op::Restored => say::SYNC_RESTORED,
             Op::SetUpAgain => say::SYNC_SET_UP_AGAIN,
+            Op::OlderKeys => say::SYNC_OLDER_KEYS,
             _ => message,
         };
         Ok(Next::approve(Action::Open, message, &item, move |service, peer| {
@@ -1478,7 +1495,7 @@ fn start_connect(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Ne
             return Ok(Next::trouble(trouble));
         }
         let recalled = match recall(store, &attempt.server.address, &attempt.email) {
-            Ok(recalled) => recalled,
+            Ok(recalled) => Memory { older_keys_accepted: attempt.older_keys, ..recalled },
             Err(trouble) => return Ok(Next::trouble(trouble)),
         };
         // Signing in again uses the key the connection kept: an empty field never means an account without one, since a sign-in
