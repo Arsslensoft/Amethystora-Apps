@@ -126,7 +126,10 @@ fn data(text: &str) -> String {
 
 fn problem_text(args: &Args, answer: &Value) -> String {
     let name = answer["problem"].as_str().unwrap_or("failed");
-    let fallback = format!("It did not work: {name}");
+    let fallback = match name {
+        "secret-key-needed" => "This vault has used a Secret Key for this account, so it is needed again. It's in your Recovery Kit or in Klavidor on another device. Run this again in a terminal and type it when asked.".to_string(),
+        _ => format!("It did not work: {name}"),
+    };
     let mut text = said(args, &format!("say-problem-{name}"), &fallback, &[("n", &answer["count"].to_string())]);
     if let Some(message) = answer["message"].as_str() {
         text.push_str(&format!(" {}", data(message)));
@@ -432,7 +435,10 @@ fn move_in(args: &Args) -> Result<(), u8> {
 
 /// The Secret Key as it was typed, once it reads as one; none for an empty line. A mistyped one is said and asked again here, before
 /// anything is asked of the service.
-fn typed_secret_key(args: &Args) -> Option<zeroize::Zeroizing<String>> {
+fn typed_secret_key(args: &Args, kept: bool) -> Option<zeroize::Zeroizing<String>> {
+    if kept {
+        eprintln!("{}", said(args, "say-sync-secret-key-kept", "Leave empty to use the one this vault keeps.", &[]));
+    }
     loop {
         let typed = read_secret(&said(args, "say-sync-secret-key", "Secret Key, if your account has one. It's in your Recovery Kit or in Klavidor on another device: ", &[]))?;
         if typed.trim().is_empty() {
@@ -452,11 +458,9 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
     let address = args.word(2).ok_or(USAGE)?.to_string();
     let mut request = json!({"op": if moving { "sync-move" } else { "sync-connect" }, "address": address});
     // A connection that exists is signed in to again, which the service asks for by name
-    if !moving {
-        let status = ask(json!({"op": "sync-status"}))?;
-        if status["connected"] == json!(true) {
-            request["reconnect"] = json!(true);
-        }
+    let status = if moving { Value::Null } else { ask(json!({"op": "sync-status"}))? };
+    if status["connected"] == json!(true) {
+        request["reconnect"] = json!(true);
     }
     if moving {
         eprintln!("{}", said(args, "say-sync-move-intro", "This reads the items of an old Vaultwarden server and adds them to this vault. Nothing is changed on that server, and what you type here is not kept.", &[]));
@@ -467,12 +471,22 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
     request["email"] = json!(email);
     let password = read_secret(&said(args, "say-sync-password", "Master password (it opens the account's key here and is not kept): ", &[])).ok_or(1u8)?;
     request["secret"] = json!(encode(password.as_bytes()));
+    let key_kept = request["reconnect"] == json!(true) && status["secret_key_kept"] == json!(true);
     // Some Kemlock accounts have one, and the server does not say which. Asked of a person at a terminal only, so that what is
     // piped in (email, password, codes) is read as before
     if !moving
         && std::io::stdin().is_terminal()
-        && let Some(secret_key) = typed_secret_key(args)
+        && let Some(secret_key) = typed_secret_key(args, key_kept)
     {
+        // A service from before the key would leave it out and sign in from the password alone
+        if status["secret_key_supported"] != json!(true) {
+            if status["ok"] != json!(true) {
+                eprintln!("{}", problem_text(args, &status));
+                return Err(refusal_code(&status));
+            }
+            eprintln!("{}", said(args, "say-sync-secret-key-service-old", "The vault service that is running is older than this command and would leave the Secret Key out, so nothing was sent. Restart the computer and try again.", &[]));
+            return Err(1);
+        }
         request["secret_key"] = json!(encode(secret_key.as_bytes()));
     }
     // Only now: what was typed above took longer than the service keeps a quiet connection
@@ -581,8 +595,14 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
             },
             _ => {
                 eprintln!("{}", problem_text(args, &answer));
-                if answer["with_secret_key"] == json!(true) {
+                if let Some(account) = answer["kept_key_of"].as_object() {
+                    let field = |name: &str| data(account.get(name).and_then(Value::as_str).unwrap_or(""));
+                    let account = format!("{} at {}", field("email"), field("address"));
+                    eprintln!("{}", said(args, "say-sync-other-account", "This vault is connected to {account}. For another account, disconnect first.", &[("account", &account)]));
+                } else if answer["with_secret_key"] == json!(true) {
                     eprintln!("{}", said(args, "say-sync-secret-key-refused", "The Secret Key may be the wrong one, or may have been replaced on another device.", &[]));
+                } else if !moving && request.get("secret_key").is_none() && answer["problem"] == json!(amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_OR_SERVER) {
+                    eprintln!("{}", said(args, "say-sync-secret-key-maybe", "If your account has a Secret Key, it is needed too.", &[]));
                 }
                 return Err(refusal_code(&answer));
             }
