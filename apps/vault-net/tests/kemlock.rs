@@ -46,7 +46,7 @@ use amethystora_vault_core::kemlock::sync::account::{self, Account as KemAccount
 use amethystora_vault_core::kemlock::sync::api::{KemApi, Mode};
 use amethystora_vault_core::kemlock::sync::dpop::DpopKey;
 use amethystora_vault_core::kemlock::sync::engine::{self, Input};
-use amethystora_vault_core::kemlock::sync::signin::{self, Attempt, Connected, Step};
+use amethystora_vault_core::kemlock::sync::signin::{self, Attempt, Connected, Memory, Step};
 use amethystora_vault_core::kemlock::sync::word;
 use amethystora_vault_core::kemlock::{Key, RootKey};
 use amethystora_vault_core::protocol::Approval;
@@ -172,8 +172,8 @@ fn register_kemlock(net: &mut Net, server: &Server, email: &str, password: &str)
     let id = Uuid::random_v4();
     let root = RootKey::random();
     let private = PrivateKeys::generate();
-    let bundle = Bundle { account_id: id, key_version: 1, kx1: private.kx1.public_key(), sig1: private.sig1.public_key() };
-    let signature = bundle.sign(&private.sig1).unwrap();
+    let bundle = Bundle { account_id: id, key_version: 1, kx1: private.kx1.public_key(), signing: private.signing.public_key() };
+    let signature = bundle.sign(&private.signing).unwrap();
     let sealed = private.seal(&user_key(&root), &id, 1);
     let wrapped = wrap_root_key(&root, &password_wrap_key(&master, None, registered.export_key.as_bytes()), &id, 1, None);
     let body = json!({
@@ -215,6 +215,7 @@ fn sign_in(net: &mut Net, server: &Server, email: &str, password: &str, settings
         pinned: None,
         device_id: settings.device_id,
         dpop: &key,
+        memory: &RefCell::new(Memory::default()),
     };
     signin::sign_in(net, &attempt, &derive)
 }
