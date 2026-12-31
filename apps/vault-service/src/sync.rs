@@ -1519,6 +1519,14 @@ fn start_move(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Next 
     answer_or((|| {
         let uid = peer.uid;
         need_first(service, uid)?;
+        // A move sends a hash of the password alone, which the server can test guesses against: never to an account a Secret Key was
+        // used for, the sending of a code included
+        let Some(store) = service.first_open(uid) else { return Err(Refusal::Closed) };
+        match keyed_accounts(store) {
+            Ok(accounts) if accounts.contains(&account_name(&attempt.server.address, &attempt.email)) => return Ok(Next::Answer(refused("move-secret-key-account"))),
+            Ok(_) => {}
+            Err(trouble) => return Ok(Next::trouble(trouble)),
+        }
         let closes = service.closes_so_far(uid);
         let busy = service.sync.take_busy(uid).ok_or(Refusal::Failed)?;
         let net = service.sync.net.clone();

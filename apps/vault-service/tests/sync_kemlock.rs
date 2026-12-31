@@ -1251,3 +1251,28 @@ fn a_kept_key_refused_for_another_account_says_which_account_the_vault_is_connec
     assert_eq!(answer["kept_key_of"], json!({"address": rig.kem_address(), "email": KEYED}), "{answer}");
     assert_eq!(rig.status()["email"], json!(KEYED));
 }
+
+#[test]
+fn a_move_is_never_made_from_an_account_a_secret_key_was_used_for() {
+    const KEYED: &str = "kim@kemlock.example.test";
+    let rig = rig("kem-sk-move", Settings::default());
+    rig.set_up();
+    rig.kem.lock().unwrap().make_account_keyed(KEYED, PASSWORD, &SecretKey::parse(SECRET_KEY).unwrap());
+    let mut keyed = rig.connection_request();
+    keyed["email"] = json!(KEYED);
+    keyed["secret_key"] = json!(b64(SECRET_KEY));
+    assert_eq!(rig.talk().ask(keyed)["ok"], json!(true));
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+    until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    let seen = rig.kem.lock().unwrap().seen.len();
+    let request = json!({"op": "sync-move", "address": rig.kem_address(), "email": KEYED, "secret": b64(PASSWORD)});
+    let mut code = request.clone();
+    code["send_email_code"] = json!(true);
+    for request in [request, code] {
+        let answer = rig.talk().ask(request);
+        assert_eq!(answer["problem"], json!("move-secret-key-account"), "{answer}");
+    }
+    assert_eq!(rig.kem.lock().unwrap().seen.len(), seen, "the server heard nothing");
+}
