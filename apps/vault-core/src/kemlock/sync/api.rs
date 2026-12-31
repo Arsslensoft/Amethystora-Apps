@@ -678,7 +678,6 @@ impl<'a> KemApi<'a> {
         page(&body).map(|page| Ok(Some(page))).ok_or(Expired::Problem(Problem::BadResponse))
     }
 
-    /// A batch of writes, all or none. `Ok(Err(refused))` names the write the server refused.
     /// Whether the server reads a write's signature (`crypto.md`, "Signed item writes"): one that does says whether an owner
     /// takes signed writes only. A server from before has no such route, and refuses a write that names its writer
     pub fn reads_signatures(&mut self, owner: &str) -> Result<bool, Expired> {
@@ -690,6 +689,7 @@ impl<'a> KemApi<'a> {
         }
     }
 
+    /// A batch of writes, all or none. `Ok(Err(refused))` names the write the server refused.
     pub fn batch(&mut self, writes: &[(Option<u64>, &WireItem)]) -> Result<Result<Vec<Value>, Refused>, Expired> {
         let writes: Vec<Value> = writes.iter().map(|(expected, item)| json!({"expectedRevision": expected, "item": item})).collect();
         let body = serde_json::to_vec(&json!({"writes": writes})).map_err(|_| Expired::Problem(Problem::BadResponse))?;
