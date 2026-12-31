@@ -31,6 +31,7 @@ use zeroize::Zeroizing;
 
 use amethystora_vault_core::items::KIND_SETTINGS;
 use amethystora_vault_core::kemlock::SecretKey;
+use amethystora_vault_core::kemlock::conv::b64_decode;
 use amethystora_vault_core::protocol::{Approval, Refusal, Request};
 use amethystora_vault_core::reports::settings::{self as report_settings, ReportSettings};
 use amethystora_vault_core::store::{BatchItem, BatchWriter, Store, Trouble};
@@ -739,6 +740,25 @@ fn memories(store: &mut Store) -> Result<Memories, Trouble> {
 fn keep_memories(store: &mut Store, memories: &Memories) -> Result<(), Trouble> {
     let value = serde_json::to_value(memories).map_err(|_| Trouble::Disk)?;
     store.put(KIND_CONNECTION, MEMORY_ID, MEMORY_ID, &Value::Null, Approval::Never, &value).map(|_| ())
+}
+
+/// The keys a connection was made with, under its account's id. A connection from before keys were remembered has no other record
+/// of them
+fn connection_keys(connection: &Connection) -> Option<(String, KeyMark)> {
+    let bundle = b64_decode(&connection.kemlock.public_bundle).ok()?;
+    Some((connection.user_id.to_ascii_lowercase(), KeyMark::of(connection.kemlock.key_version, &bundle)))
+}
+
+/// Remembers a connection's keys before it goes, where nothing is remembered of its account's
+fn keep_connection_keys(store: &mut Store, connection: &Connection) -> Result<(), Trouble> {
+    let mut held = memories(store)?;
+    match connection_keys(connection) {
+        Some((account, mark)) if !held.keys.contains_key(&account) => {
+            held.keys.insert(account, mark);
+            keep_memories(store, &held)
+        }
+        _ => Ok(()),
+    }
 }
 
 fn recall(store: &mut Store, address: &str, email: &str) -> Result<Memory, Trouble> {
@@ -1494,10 +1514,13 @@ fn start_connect(service: &mut Service, peer: &Rc<Peer>, attempt: Attempt) -> Ne
         if let Err(trouble) = forgot {
             return Ok(Next::trouble(trouble));
         }
-        let recalled = match recall(store, &attempt.server.address, &attempt.email) {
+        let mut recalled = match recall(store, &attempt.server.address, &attempt.email) {
             Ok(recalled) => Memory { older_keys_accepted: attempt.older_keys, ..recalled },
             Err(trouble) => return Ok(Next::trouble(trouble)),
         };
+        if let Some((account, mark)) = old.as_ref().and_then(connection_keys) {
+            recalled.keys.entry(account).or_insert(mark);
+        }
         // Signing in again uses the key the connection kept: an empty field never means an account without one, since a sign-in
         // from the password alone would let a server test guesses of it
         let kept_key = old.as_ref().and_then(|old| old.kemlock.secret_key.clone());
@@ -1902,11 +1925,17 @@ fn off_next(service: &mut Service, peer: &Rc<Peer>, _body: &Value) -> Next {
 /// The connection and its links go, and nothing on either side
 fn end_connection(service: &mut Service, uid: u32) -> Next {
     let Some(store) = service.first_open(uid) else { return Next::refuse(Refusal::Closed) };
-    // The note of a used key stays. A connection that holds a key and has no note yet gets one now, and stays if that fails
-    if let Some(connection) = load_connection(store).filter(|connection| connection.kemlock.secret_key.is_some())
-        && let Err(trouble) = note_key_used(store, &connection.address, &connection.email)
-    {
-        return Next::trouble(trouble);
+    // What is remembered of the account stays: its keys and the note of a used key. A connection that has neither yet gets them
+    // now, and stays if that fails
+    if let Some(connection) = load_connection(store) {
+        if let Err(trouble) = keep_connection_keys(store, &connection) {
+            return Next::trouble(trouble);
+        }
+        if connection.kemlock.secret_key.is_some()
+            && let Err(trouble) = note_key_used(store, &connection.address, &connection.email)
+        {
+            return Next::trouble(trouble);
+        }
     }
     for shard in merge::SHARDS.chars() {
         let _ = store.remove(KIND_LINK, &shard.to_string());

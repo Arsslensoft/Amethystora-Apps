@@ -1358,3 +1358,45 @@ fn other_keys_for_an_account_are_taken_only_once_the_person_says_to_go_on() {
     let answer = rig.connect();
     assert_eq!(answer["ok"], json!(true), "{answer}");
 }
+
+/// The closed vault's connection as the released version wrote it: no second device key, and nothing remembered of the server
+fn as_released(rig: &Rig) {
+    rig.with_store(true, |store| {
+        let mut connection = store.get(KIND_CONNECTION, CONNECTION_ID).unwrap();
+        let kemlock = connection["kemlock"].as_object_mut().unwrap();
+        for member in ["secret_key", "second_key", "second_hash"] {
+            kemlock.remove(member);
+        }
+        store.put(KIND_CONNECTION, CONNECTION_ID, "account", &Value::Null, Approval::Never, &connection).unwrap();
+        store.remove(KIND_CONNECTION, "server-memory").unwrap();
+    });
+}
+
+#[test]
+fn a_connection_from_the_released_version_is_held_to_its_own_keys() {
+    // Signed in to again, and connected again after sync was turned off
+    for (name, off) in [("kem-released-again", false), ("kem-released-off", true)] {
+        let rig = rig(name, Settings::default());
+        rig.set_up();
+        assert_eq!(rig.connect()["ok"], json!(true));
+        rig.synced();
+        rig.settle();
+        as_released(&rig);
+        // A run starts when the vault opens again: a sign-in is not taken while one is going
+        rig.settle();
+        let mut request = rig.connection_request();
+        if off {
+            assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+            until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+        } else {
+            request["reconnect"] = json!(true);
+        }
+        {
+            let mut server = rig.kem.lock().unwrap();
+            server.replace_account_keys(EMAIL);
+            server.sign_manifest(EMAIL);
+        }
+        let answer = rig.talk().ask(request);
+        assert_eq!(answer["problem"], json!("keys-older"), "{name}: {answer}");
+    }
+}

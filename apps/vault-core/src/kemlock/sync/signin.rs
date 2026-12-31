@@ -58,11 +58,17 @@ pub struct KeyMark {
     pub fingerprint: String,
 }
 
+impl KeyMark {
+    pub fn of(version: u32, public_bundle: &[u8]) -> KeyMark {
+        KeyMark { version, fingerprint: crate::seal::hex(&bundle::fingerprint(public_bundle)) }
+    }
+}
+
 impl Memory {
     /// Holds the keys of an opened account against the newest seen, then keeps them as the newest. Older ones, or other ones
     /// under the same version, are refused unless the person chose to go on. The first ones seen are taken as they are
     fn see_keys(&mut self, account: &str, version: u32, public_bundle: &[u8], sig2: bool) -> Result<(), Problem> {
-        let served = KeyMark { version, fingerprint: crate::seal::hex(&bundle::fingerprint(public_bundle)) };
+        let served = KeyMark::of(version, public_bundle);
         let older = self.keys.get(account).is_some_and(|newest| version < newest.version || (version == newest.version && served.fingerprint != newest.fingerprint));
         if (older || (self.sig2 && !sig2)) && !self.older_keys_accepted {
             return Err(Problem::Kemlock(word::KEYS_OLDER));
