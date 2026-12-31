@@ -120,7 +120,7 @@ pub fn fingerprint(cert: &openssl::x509::X509Ref) -> String {
 }
 
 /// The key exchanges offered, in order
-const GROUPS: &str = "X25519MLKEM768:X25519:P-256:P-384";
+const GROUPS: &str = "X25519MLKEM768:X25519:P-256:P-384:P-521";
 
 fn connector(ca: Option<&X509>, verify: bool) -> Result<SslConnector, Failure> {
     let mut builder = SslConnector::builder(SslMethod::tls_client()).map_err(|_| Failure::Unreachable)?;
