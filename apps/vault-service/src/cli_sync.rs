@@ -149,6 +149,7 @@ fn problem_text(args: &Args, answer: &Value) -> String {
         "sign-in-keys-changed" => "The server's sign-in keys changed. Try again in a few minutes.".to_string(),
         "device-proof-refused" => "The server refused this computer's second key. Connect to the server again to sign in with new keys.".to_string(),
         "keys-older" => "The server handed out older keys for this account than this vault has seen, so nothing was opened. Check with whoever runs the server.".to_string(),
+        "signature-required" => "The server takes only signed changes, and refused one of the vault's. Ask whoever runs the server.".to_string(),
         _ => format!("It did not work: {name}"),
     };
     let mut text = said(args, &format!("say-problem-{name}"), &fallback, &[("n", &answer["count"].to_string())]);

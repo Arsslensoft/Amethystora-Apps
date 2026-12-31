@@ -64,6 +64,8 @@ pub mod word {
     pub const KEYS_OLDER: &str = "keys-older";
     /// The server would not take the proof of this device's second key
     pub const DEVICE_PROOF_REFUSED: &str = "device-proof-refused";
+    /// The server takes signed writes only, and was sent one without a signature
+    pub const SIGNATURE_REQUIRED: &str = "signature-required";
     /// The server's keys for the account do not check out (the bundle's signature, its id, its keys)
     pub const KEYS_INVALID: &str = "keys-invalid";
     /// Items under another key version than the one connected
