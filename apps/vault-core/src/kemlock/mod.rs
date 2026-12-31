@@ -20,6 +20,7 @@ pub mod kx1;
 pub mod manifest;
 pub mod master;
 pub mod opaque;
+pub mod opaque2;
 pub mod phrase;
 pub mod sealedbox;
 pub mod secret;

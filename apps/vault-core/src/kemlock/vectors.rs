@@ -13,6 +13,7 @@ use super::master::{DEFAULT_PARAMS, KdfParams, master_key};
 use super::sealedbox::{self, CONTEXT_DEVICE_APPROVAL, device_approval_aad};
 use super::sig1::{Sig1PrivateKey, Sig1PublicKey};
 use super::sig2::{AccountVerifier, Sig2PrivateKey, Sig2PublicKey, Verifies};
+use super::opaque2;
 use super::{Error, Key, RootKey, Secret, SecretKey, aead, kma1, opaque, phrase};
 
 fn load(text: &str) -> Value {
@@ -549,6 +550,88 @@ fn bundle_and_private_keys_with_a_sig2_key() {
         assert_eq!(opened.signing.as_bytes()[..], bytes(&case["sig2_private_key"])[..]);
         assert_eq!(opened.kx1.as_bytes()[..], bytes(&case["kx1_private_key"])[..]);
         assert_eq!(opened.seal_with_nonce(&user, &nonce_of(&sealed), &account, version), sealed);
+    }
+}
+
+// --- opaque2 and the sign-in's proofs -------------------------------------------------------------------------------------
+
+#[test]
+fn opaque2_vectors() {
+    let file = load(include_str!("../../tests/kemlock-vectors/opaque2.json"));
+    for case in cases(&file) {
+        let credential = case["credential_identifier_text"].as_str().unwrap();
+        let secret = SecretKey::parse(case["secret_key_formatted"].as_str().unwrap()).unwrap();
+        let password = key(&case["password_key"]);
+        let salt = bytes(&case["salt"]);
+        let auth = auth_secret(&password, Some(&secret), &salt);
+        assert_eq!(auth, key(&case["auth_secret"]), "{}", case["name"]);
+        let epoch = case["epoch"].as_u64().unwrap() as u32;
+        let kx1 = bytes(&case["server_kx1_public"]);
+        let identity = Sig2PublicKey::from_bytes(&bytes(&case["server_sig2_public_key"])).unwrap();
+        let signature = bytes(&case["server_kx1_sig"]);
+        opaque2::verify_server_key(&identity, epoch, &kx1, &signature).unwrap();
+        assert!(opaque2::verify_server_key(&identity, epoch + 1, &kx1, &signature).is_err());
+        let server = Kx1PublicKey::from_bytes(&kx1).unwrap();
+
+        let login = &case["login"];
+        let request = bytes(&login["request"]);
+        assert_eq!(request.len(), opaque2::LOGIN_REQUEST);
+        let (state, again) = opaque2::known::login_state(credential, &request, &bytes(&login["oprf_client_state"]), &bytes(&login["ss_s"]), &bytes(&login["eph_c_private_key"]));
+        assert_eq!(again, request);
+        assert_eq!(opaque2::known::blinded_of(&state)[..], bytes(&login["blinded_element"])[..]);
+        assert_eq!(Kx1PrivateKey::from_bytes(&bytes(&login["eph_c_private_key"])).unwrap().public_key().as_bytes()[..], bytes(&login["eph_c_public_key"])[..]);
+        let response = bytes(&login["response"]);
+        let logged = opaque2::login_finish(&state, &auth, &server, &response).unwrap();
+        assert_eq!(logged.finalization, bytes(&login["client_mac"]));
+        assert_eq!(logged.session_key.as_bytes()[..], bytes(&login["session_key"])[..]);
+        assert_eq!(logged.export_key.as_bytes()[..], bytes(&login["export_key"])[..]);
+        assert!(opaque2::login_finish(&state, &Key::new([1; 32]), &server, &response).is_err());
+        assert!(opaque2::login_finish(&state, &auth, &server, &flipped(&response, 3600)).is_err());
+
+        // The export key opens the root key's wrap
+        let account = uuid(&case["account_id"]);
+        let version = case["key_version"].as_u64().unwrap() as u32;
+        let wrap = password_wrap_key(&password, Some(&secret), logged.export_key.as_bytes());
+        let root = unwrap_root_key(&bytes(&case["wrapped_root"]), &wrap, &account, version, Some(&secret)).unwrap();
+        assert_eq!(root.as_bytes()[..], bytes(&case["root_key"])[..]);
+
+        let registration = &case["registration"];
+        let record = bytes(&registration["record"]);
+        assert_eq!(record.len(), opaque2::RECORD);
+        let (again, export_key) = opaque2::known::record_like(
+            &auth,
+            credential,
+            &server,
+            &bytes(&registration["request"]),
+            &bytes(&registration["oprf_client_state"]),
+            &bytes(&registration["k_reg"]),
+            &bytes(&registration["response"]),
+            &record,
+        );
+        assert_eq!(again, record);
+        assert_eq!(export_key.as_bytes()[..], bytes(&registration["export_key"])[..]);
+    }
+}
+
+#[test]
+fn sign_in_proof_vectors() {
+    let file = load(include_str!("../../tests/kemlock-vectors/sign-in.json"));
+    for case in cases(&file) {
+        let session = Secret::<64>::from_slice(&bytes(&case["session_key"])).expect("64 bytes");
+        assert_eq!(opaque2::device_mac(&session, case["jkt"].as_str().unwrap()).as_bytes()[..], bytes(&case["device_mac"])[..]);
+        let identity = bytes(&case["identity_public_key"]);
+        let (one, two) = (bytes(&case["identity_mac_opaque1"]), bytes(&case["identity_mac_opaque2"]));
+        opaque2::verify_identity(&session, 1, &identity, &one).unwrap();
+        opaque2::verify_identity(&session, 2, &identity, &two).unwrap();
+        assert!(opaque2::verify_identity(&session, 1, &identity, &two).is_err());
+        assert!(opaque2::verify_identity(&session, 2, &flipped(&identity, 0), &two).is_err());
+        assert!(opaque2::verify_identity(&session, 2, &identity, &two[..32]).is_err());
+        let move_key = opaque2::move_key(&session);
+        assert_eq!(move_key.as_bytes()[..], bytes(&case["move_key"])[..]);
+        let epoch = case["epoch"].as_u64().unwrap() as u32;
+        let version = case["key_version"].as_u64().unwrap() as u32;
+        let mac = opaque2::record_mac(&move_key, epoch, version, &bytes(&case["upload"]), &bytes(&case["wrapped_root_key"]));
+        assert_eq!(mac.as_bytes()[..], bytes(&case["record_mac"])[..]);
     }
 }
 

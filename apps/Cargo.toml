@@ -42,6 +42,8 @@ x25519-dalek = "3"
 ed25519-dalek = "3"
 # opaque-ke 4 is on digest 0.10 and rand 0.8, so its SHA-512 is sha2 0.10, which vault-core names beside the workspace's 0.11
 opaque-ke = { version = "4", default-features = false, features = ["ristretto255"] }
+# opaque2's OPRF alone (RFC 9497), the version opaque-ke is built on
+voprf = { version = "0.5", default-features = false, features = ["ristretto255-ciphersuite"] }
 amethystora-ui = { path = "common" }
 amethystora-update = { path = "update" }
 amethystora-security = { path = "security" }
