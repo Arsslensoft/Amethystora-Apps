@@ -119,9 +119,15 @@ pub fn fingerprint(cert: &openssl::x509::X509Ref) -> String {
     cert.digest(MessageDigest::sha256()).map(|digest| digest.iter().map(|b| format!("{b:02x}")).collect()).unwrap_or_default()
 }
 
+/// The key exchanges offered, in order
+const GROUPS: &str = "X25519MLKEM768:X25519:P-256:P-384";
+
 fn connector(ca: Option<&X509>, verify: bool) -> Result<SslConnector, Failure> {
     let mut builder = SslConnector::builder(SslMethod::tls_client()).map_err(|_| Failure::Unreachable)?;
     builder.set_min_proto_version(Some(SslVersion::TLS1_2)).map_err(|_| Failure::Unreachable)?;
+    // The hybrid post-quantum exchange first, then what older servers have. A libcrypto without ML-KEM refuses the list and keeps
+    // its own
+    let _ = builder.set_groups_list(GROUPS);
     if let Some(ca) = ca {
         // This connection's own CA, beside the machine's: a server certificate it issued, or the one pinned itself
         builder.cert_store_mut().add_cert(ca.clone()).map_err(|_| Failure::Untrusted)?;
@@ -533,6 +539,95 @@ mod tests {
 
     fn session(address: &str) -> Session {
         Session::new(vec![origin_of(address).unwrap()], None, None).unwrap()
+    }
+
+    /// X25519MLKEM768's number in TLS
+    const HYBRID: u16 = 0x11ec;
+
+    /// The first group of a ClientHello's supported groups, and of its key shares
+    fn first_groups(hello: &[u8]) -> (u16, u16) {
+        let be = |at: usize| usize::from(hello[at]) << 8 | usize::from(hello[at + 1]);
+        // The handshake's type and length, the version and the random, then the three lists before the extensions
+        let mut at = 4 + 2 + 32;
+        at += 1 + usize::from(hello[at]);
+        at += 2 + be(at);
+        at += 1 + usize::from(hello[at]);
+        let end = at + 2 + be(at);
+        at += 2;
+        let (mut supported, mut shared) = (0, 0);
+        while at < end {
+            let (kind, length) = (be(at), be(at + 2));
+            match kind {
+                0x000a => supported = be(at + 6) as u16,
+                0x0033 => shared = be(at + 6) as u16,
+                _ => {}
+            }
+            at += 4 + length;
+        }
+        (supported, shared)
+    }
+
+    #[test]
+    fn the_sign_in_provider_connection_prefers_post_quantum() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("https://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let thread = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut header = [0u8; 5];
+            socket.read_exact(&mut header).unwrap();
+            let mut hello = vec![0u8; usize::from(header[3]) << 8 | usize::from(header[4])];
+            socket.read_exact(&mut hello).unwrap();
+            hello
+        });
+        // The server says no more, so the request fails: what was offered is what counts
+        assert!(session(&address).request("GET", &format!("{address}/x"), &[], b"").is_err());
+        assert_eq!(first_groups(&thread.join().unwrap()), (HYBRID, HYBRID));
+    }
+
+    /// A certificate for 127.0.0.1 that signed itself, and its key
+    fn own_certificate() -> (X509, openssl::pkey::PKey<openssl::pkey::Private>) {
+        use openssl::asn1::Asn1Time;
+        use openssl::ec::{EcGroup, EcKey};
+        use openssl::nid::Nid;
+        use openssl::x509::extension::SubjectAlternativeName;
+        let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
+        let key = openssl::pkey::PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
+        let mut name = openssl::x509::X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", "127.0.0.1").unwrap();
+        let name = name.build();
+        let mut cert = openssl::x509::X509Builder::new().unwrap();
+        cert.set_version(2).unwrap();
+        cert.set_subject_name(&name).unwrap();
+        cert.set_issuer_name(&name).unwrap();
+        cert.set_pubkey(&key).unwrap();
+        cert.set_not_before(&Asn1Time::days_from_now(0).unwrap()).unwrap();
+        cert.set_not_after(&Asn1Time::days_from_now(1).unwrap()).unwrap();
+        let san = SubjectAlternativeName::new().ip("127.0.0.1").build(&cert.x509v3_context(None, None)).unwrap();
+        cert.append_extension(san).unwrap();
+        cert.sign(&key, MessageDigest::sha256()).unwrap();
+        (cert.build(), key)
+    }
+
+    #[test]
+    fn it_still_connects_to_a_provider_without_it() {
+        let (cert, key) = own_certificate();
+        let mut acceptor = openssl::ssl::SslAcceptor::mozilla_intermediate_v5(SslMethod::tls_server()).unwrap();
+        acceptor.set_private_key(&key).unwrap();
+        acceptor.set_certificate(&cert).unwrap();
+        acceptor.set_groups_list("X25519").unwrap();
+        let acceptor = acceptor.build();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("https://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let thread = std::thread::spawn(move || {
+            let mut socket = acceptor.accept(listener.accept().unwrap().0).unwrap();
+            let mut got = vec![0u8; 4096];
+            assert!(socket.read(&mut got).unwrap() > 0);
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}").unwrap();
+        });
+        let pem = String::from_utf8(cert.to_pem().unwrap()).unwrap();
+        let mut session = Session::new(vec![origin_of(&address).unwrap()], Some(&pem), Some(&fingerprint(&cert))).unwrap();
+        assert_eq!(session.request("GET", &format!("{address}/x"), &[], b"").unwrap().0, 200);
+        thread.join().unwrap();
     }
 
     #[test]
