@@ -4,7 +4,7 @@
 //! `jti` it has not seen, `ath` on a call with a token, the nonce), tokens bound to the proof key's thumbprint, refresh tokens that
 //! rotate and end the session when one is used twice, OPAQUE (the server half, with the client's suite and context), `items:batch`
 //! (all or none, `expectedRevision`, revision = stored + 1, kind and format never change), the manifest (signature under the
-//! account's own `sig1` key, a counter that only rises) and files (`KMA1`, the announced length).
+//! account's own signing key, a counter that only rises) and files (`KMA1`, the announced length).
 //!
 //! It keeps every request (`seen`), so a test can say what left the machine, and it never opens a socket: it is an `Http`.
 //!
@@ -631,9 +631,9 @@ impl FakeKemlock {
         account.record = Some(ServerRegistration::<Suite>::finish(RegistrationUpload::deserialize(&registered.upload).expect("an upload")));
         let root = RootKey::random();
         let private = PrivateKeys::generate();
-        let bundle = Bundle { account_id: account.id, key_version: 1, kx1: private.kx1.public_key(), sig1: private.sig1.public_key() };
+        let bundle = Bundle { account_id: account.id, key_version: 1, kx1: private.kx1.public_key(), signing: private.signing.public_key() };
         account.public_bundle = bundle.to_bytes();
-        account.bundle_signature = bundle.sign(&private.sig1).expect("the bundle signs");
+        account.bundle_signature = bundle.sign(&private.signing).expect("the bundle signs");
         account.sealed_private_keys = private.seal(&user_key(&root), &account.id, 1);
         let wrap = password_wrap_key(&master, secret_key, registered.export_key.as_bytes());
         account.wrapped_root_key = wrap_root_key(&root, &wrap, &account.id, 1, secret_key);
@@ -1560,7 +1560,7 @@ impl FakeKemlock {
         let (manifest, signature) = (bytes(&body, "manifest")?, bytes(&body, "signature")?);
         let parsed = Bundle::parse(&account.public_bundle)
             .map_err(|_| Reply::bad("the account has no bundle"))
-            .and_then(|bundle| Manifest::parse_signed(&manifest, &signature, &bundle.sig1).map_err(|_| Reply::bad("the manifest or its signature is not good")))?;
+            .and_then(|bundle| Manifest::parse_signed(&manifest, &signature, &bundle.signing).map_err(|_| Reply::bad("the manifest or its signature is not good")))?;
         if parsed.owner != account.owner() {
             return Err(Reply::bad("the manifest is another owner's"));
         }

@@ -12,6 +12,7 @@ use super::conv::Uuid;
 use super::kx1::{self, Kx1PrivateKey};
 use super::secret_key::SecretKey;
 use super::sig1::{self, Sig1PrivateKey};
+use super::sig2::{AccountSigner, Sig2PrivateKey};
 use super::{Error, Key, Result, RootKey};
 
 pub const LABEL_USER: &str = "kemlock/v1/user";
@@ -134,17 +135,23 @@ pub fn unwrap_root_key(wrapped: &[u8], wrap_key: &Key, account: &Uuid, key_versi
 #[derive(Clone, Debug)]
 pub struct PrivateKeys {
     pub kx1: Kx1PrivateKey,
-    pub sig1: Sig1PrivateKey,
+    pub signing: AccountSigner,
 }
 
-/// `u8(1) ‖ kx1 private key (96) ‖ sig1 private key (64)`
+/// `u8(kind) ‖ kx1 private key (96) ‖ signing private key (64)`: kind 1 is `sig1`, 2 is `sig2`
 const PRIVATE_KEYS_PLAIN: usize = 1 + kx1::PRIVATE_KEY + sig1::PRIVATE_KEY;
 /// The sealed private keys' length: nonce, 161 bytes, tag
 pub const SEALED_PRIVATE_KEYS: usize = aead::NONCE + PRIVATE_KEYS_PLAIN + aead::TAG;
 
 impl PrivateKeys {
+    /// Keys as most accounts have them today, with a `sig1` signing key
     pub fn generate() -> PrivateKeys {
-        PrivateKeys { kx1: Kx1PrivateKey::generate(), sig1: Sig1PrivateKey::generate() }
+        PrivateKeys { kx1: Kx1PrivateKey::generate(), signing: AccountSigner::Sig1(Sig1PrivateKey::generate()) }
+    }
+
+    /// Keys with a `sig2` signing key
+    pub fn generate_sig2() -> PrivateKeys {
+        PrivateKeys { kx1: Kx1PrivateKey::generate(), signing: AccountSigner::Sig2(Sig2PrivateKey::generate()) }
     }
 
     /// Sealed under the user key's `private-keys` child; the aad is
@@ -160,9 +167,9 @@ impl PrivateKeys {
 
     fn plain(&self) -> Zeroizing<Vec<u8>> {
         let mut plain = Zeroizing::new(Vec::with_capacity(PRIVATE_KEYS_PLAIN));
-        plain.push(1);
+        plain.push(self.signing.kind());
         plain.extend_from_slice(self.kx1.as_bytes());
-        plain.extend_from_slice(self.sig1.as_bytes());
+        plain.extend_from_slice(self.signing.as_bytes());
         plain
     }
 
@@ -171,12 +178,12 @@ impl PrivateKeys {
             return Err(Error::Malformed("sealed private keys are 189 bytes"));
         }
         let plain = aead::open(child_key(user, Child::PrivateKeys).as_bytes(), sealed, &private_keys_aad(account, key_version))?;
-        if plain.len() != PRIVATE_KEYS_PLAIN || plain[0] != 1 {
+        if plain.len() != PRIVATE_KEYS_PLAIN {
             return Err(Error::Malformed("an unknown private keys version"));
         }
         Ok(PrivateKeys {
             kx1: Kx1PrivateKey::from_bytes(&plain[1..1 + kx1::PRIVATE_KEY])?,
-            sig1: Sig1PrivateKey::from_bytes(&plain[1 + kx1::PRIVATE_KEY..])?,
+            signing: AccountSigner::from_kind(plain[0], &plain[1 + kx1::PRIVATE_KEY..])?,
         })
     }
 }

@@ -12,6 +12,7 @@ use super::manifest::{Entry, Manifest};
 use super::master::{DEFAULT_PARAMS, KdfParams, master_key};
 use super::sealedbox::{self, CONTEXT_DEVICE_APPROVAL, device_approval_aad};
 use super::sig1::{Sig1PrivateKey, Sig1PublicKey};
+use super::sig2::{AccountVerifier, Sig2PrivateKey, Sig2PublicKey, Verifies};
 use super::{Error, Key, RootKey, Secret, SecretKey, aead, kma1, opaque, phrase};
 
 fn load(text: &str) -> Value {
@@ -149,10 +150,11 @@ fn sealed_private_keys() {
         let sealed = bytes(&case["sealed"]);
         let opened = PrivateKeys::open(&sealed, &user, &account, version).unwrap();
         assert_eq!(opened.kx1.as_bytes()[..], bytes(&case["kx1_private_key"])[..]);
-        assert_eq!(opened.sig1.as_bytes()[..], bytes(&case["sig1_private_key"])[..]);
+        assert_eq!(opened.signing.kind(), 1);
+        assert_eq!(opened.signing.as_bytes()[..], bytes(&case["sig1_private_key"])[..]);
         let mut plain = vec![1u8];
         plain.extend_from_slice(opened.kx1.as_bytes());
-        plain.extend_from_slice(opened.sig1.as_bytes());
+        plain.extend_from_slice(opened.signing.as_bytes());
         assert_eq!(plain, bytes(&case["plaintext"]));
         assert_eq!(opened.seal_with_nonce(&user, &nonce_of(&sealed), &account, version), sealed);
         // Another account, key version or key, and a changed byte, do not open it
@@ -441,10 +443,10 @@ fn bundle_and_fingerprint() {
             account_id: uuid(&case["account_id"]),
             key_version: case["key_version"].as_u64().unwrap() as u32,
             kx1: kx1.public_key(),
-            sig1: sig1.public_key(),
+            signing: AccountVerifier::Sig1(sig1.public_key()),
         };
         assert_eq!(bundle.kx1.as_bytes()[..], bytes(&case["kx1_public_key"])[..]);
-        assert_eq!(bundle.sig1.as_bytes()[..], bytes(&case["sig1_public_key"])[..]);
+        assert_eq!(bundle.signing.as_bytes()[..], bytes(&case["sig1_public_key"])[..]);
         let wire = bytes(&case["bundle"]);
         assert_eq!(bundle.to_bytes(), wire);
         assert_eq!(wire.len(), 3621);
@@ -469,6 +471,84 @@ fn bundle_and_fingerprint() {
         // A bundle signed by a key other than its own is not accepted
         let other = Sig1PrivateKey::generate().sign_deterministic("bundle", &wire).unwrap();
         assert!(Bundle::parse_signed(&wire, &other).is_err());
+    }
+}
+
+// --- sig2 and the accounts that use it --------------------------------------------------------------------------------------
+
+#[test]
+fn sig2_vectors() {
+    let file = load(include_str!("../../tests/kemlock-vectors/sig2.json"));
+    for case in cases(&file) {
+        let private = Sig2PrivateKey::from_bytes(&bytes(&case["private_key"])).unwrap();
+        let mut seeds = bytes(&case["mldsa_seed"]);
+        seeds.extend_from_slice(&bytes(&case["ed25519_seed"]));
+        assert_eq!(private.as_bytes()[..], seeds[..]);
+        let public = private.public_key();
+        assert_eq!(public.as_bytes()[..], bytes(&case["public_key"])[..], "{}", case["name"]);
+        assert_eq!(Sig2PublicKey::from_bytes(public.as_bytes()).unwrap(), public);
+        let context = case["context"].as_str().unwrap();
+        let message = bytes(&case["message"]);
+        let signature = bytes(&case["signature"]);
+        assert_eq!(signature.len(), 4691);
+        public.verify(context, &message, &signature).unwrap();
+        assert_eq!(private.sign_deterministic(context, &message).unwrap(), signature);
+        let hedged = private.sign(context, &message).unwrap();
+        public.verify(context, &message, &hedged).unwrap();
+        assert_eq!(public.verify("manifest-x", &message, &signature), Err(Error::Unopened));
+        assert_eq!(public.verify(context, &[message.clone(), vec![0]].concat(), &signature), Err(Error::Unopened));
+        for at in [0, 100, 4626, 4627, 4660, 4690] {
+            assert_eq!(public.verify(context, &message, &flipped(&signature, at)), Err(Error::Unopened), "byte {at}");
+        }
+        let other = Sig2PrivateKey::generate().sign_deterministic(context, &message).unwrap();
+        let ml_only = [&signature[..4627], &other[4627..]].concat();
+        let ed_only = [&other[..4627], &signature[4627..]].concat();
+        assert_eq!(public.verify(context, &message, &ml_only), Err(Error::Unopened));
+        assert_eq!(public.verify(context, &message, &ed_only), Err(Error::Unopened));
+        assert!(matches!(public.verify(context, &message, &signature[..4690]), Err(Error::Malformed(_))));
+        assert!(matches!(Sig2PublicKey::from_bytes(&public.as_bytes()[..2623]), Err(Error::Malformed(_))));
+    }
+}
+
+#[test]
+fn bundle_and_private_keys_with_a_sig2_key() {
+    let file = load(include_str!("../../tests/kemlock-vectors/bundle-v2.json"));
+    for case in cases(&file) {
+        let account = uuid(&case["account_id"]);
+        let version = case["key_version"].as_u64().unwrap() as u32;
+        let kx1 = Kx1PrivateKey::from_bytes(&bytes(&case["kx1_private_key"])).unwrap();
+        let sig2 = Sig2PrivateKey::from_bytes(&bytes(&case["sig2_private_key"])).unwrap();
+        let bundle = Bundle { account_id: account, key_version: version, kx1: kx1.public_key(), signing: AccountVerifier::Sig2(sig2.public_key()) };
+        assert_eq!(bundle.kx1.as_bytes()[..], bytes(&case["kx1_public_key"])[..]);
+        assert_eq!(bundle.signing.as_bytes()[..], bytes(&case["sig2_public_key"])[..]);
+        let wire = bytes(&case["bundle"]);
+        assert_eq!(wire.len(), 4261);
+        assert_eq!(bundle.to_bytes(), wire);
+        let fingerprint = bundle.fingerprint();
+        assert_eq!(fingerprint[..], bytes(&case["fingerprint"])[..]);
+        assert_eq!(fingerprint_text(&fingerprint), case["fingerprint_text"].as_str().unwrap());
+        let signature = bytes(&case["signature"]);
+        assert_eq!(Bundle::parse_signed(&wire, &signature).unwrap(), bundle);
+        assert_eq!(Bundle::parse_signed(&wire, &bundle.sign(&sig2).unwrap()).unwrap(), bundle);
+        assert!(Bundle::parse_signed(&wire, &flipped(&signature, 5)).is_err());
+        // A label with the other kind's length is refused
+        let mut first_label = wire.clone();
+        first_label[..17].copy_from_slice(b"kemlock/v1/bundle");
+        assert!(matches!(Bundle::parse(&first_label), Err(Error::Malformed(_))));
+        let mut long_first = first_label[..3621].to_vec();
+        long_first[..17].copy_from_slice(b"kemlock/v2/bundle");
+        assert!(matches!(Bundle::parse(&long_first), Err(Error::Malformed(_))));
+        assert!(matches!(Bundle::parse(&wire[..wire.len() - 1]), Err(Error::Malformed(_))));
+
+        let user = user_key(&RootKey::from_slice(&bytes(&case["root_key"])).expect("64 bytes"));
+        assert_eq!(user, key(&case["user_key"]));
+        let sealed = bytes(&case["sealed_private_keys"]);
+        assert_eq!(sealed.len(), 189);
+        let opened = PrivateKeys::open(&sealed, &user, &account, version).unwrap();
+        assert_eq!(opened.signing.kind(), 2);
+        assert_eq!(opened.signing.as_bytes()[..], bytes(&case["sig2_private_key"])[..]);
+        assert_eq!(opened.kx1.as_bytes()[..], bytes(&case["kx1_private_key"])[..]);
+        assert_eq!(opened.seal_with_nonce(&user, &nonce_of(&sealed), &account, version), sealed);
     }
 }
 
@@ -1178,9 +1258,9 @@ fn decoders_never_panic_on_damaged_input() {
         let _ = sealedbox::open(&private.kx1, "c", b"a", &input);
         let _ = private.kx1.decapsulate(&input);
     }
-    let bundle = Bundle { account_id: account, key_version: 1, kx1: private.kx1.public_key(), sig1: private.sig1.public_key() };
+    let bundle = Bundle { account_id: account, key_version: 1, kx1: private.kx1.public_key(), signing: private.signing.public_key() };
     let bundle_bytes = bundle.to_bytes();
-    let bundle_sig = bundle.sign(&private.sig1).unwrap();
+    let bundle_sig = bundle.sign(&private.signing).unwrap();
     for input in mutations(&bundle_bytes, &mut noise) {
         let _ = Bundle::parse(&input);
         let _ = Kx1PublicKey::from_bytes(&input);
@@ -1188,7 +1268,7 @@ fn decoders_never_panic_on_damaged_input() {
         let _ = phrase::phrase_of_bytes(&input);
     }
     for input in mutations(&bundle_sig, &mut noise) {
-        let _ = bundle.sig1.verify("bundle", &bundle_bytes, &input);
+        let _ = bundle.signing.check("bundle", &bundle_bytes, &input);
     }
     let manifest = Manifest::new(owner, 4, vec![Entry::live(Uuid([1; 16]), 1, b"x"), Entry::tombstone(Uuid([2; 16]), 3)]).unwrap();
     for input in mutations(&manifest.to_bytes(), &mut noise) {

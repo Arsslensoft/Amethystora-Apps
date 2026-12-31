@@ -38,7 +38,7 @@ fn signed_message(context: &str, message: &[u8]) -> Vec<u8> {
 }
 
 /// The kernel's random bytes as ML-DSA's hedge
-struct Kernel;
+pub(crate) struct Kernel;
 
 impl TryRng for Kernel {
     type Error = std::convert::Infallible;

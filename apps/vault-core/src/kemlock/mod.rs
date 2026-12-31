@@ -25,6 +25,7 @@ pub mod sealedbox;
 pub mod secret;
 pub mod secret_key;
 pub mod sig1;
+pub mod sig2;
 pub mod sync;
 
 #[cfg(test)]

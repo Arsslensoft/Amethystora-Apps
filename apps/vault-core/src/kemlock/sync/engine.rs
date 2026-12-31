@@ -433,7 +433,7 @@ struct Checked {
     none: bool,
 }
 
-/// The manifest the server holds, verified under the account's own `sig1` key and held to the highest counter seen
+/// The manifest the server holds, verified under the account's own signing key and held to the highest counter seen
 fn fetch_manifest(session: &mut Session<'_>, run: &Run<'_>, seen_counter: u64, seen_sha: Option<&str>) -> Result<Checked, Problem> {
     let invalid = || Problem::Kemlock(word::MANIFEST_INVALID);
     let answer = session.call(|api| api.manifest(&run.owner_text))?;
