@@ -41,7 +41,7 @@ use super::{extra_of, flag, must_be_open, now_ms, number, optional_text, text};
 use crate::outside::{say, Action};
 use crate::peer::Peer;
 use crate::service::{Next, Service};
-use crate::sync::{apply_kept, is_metered, keep_news, load_connection, Cancel, NetHttp};
+use crate::sync::{apply_kept, is_metered, keep_news, keep_second_key, load_connection, Cancel, NetHttp};
 
 /// The most logins one dismissal names
 const MOST_IDS: usize = 2000;
@@ -588,6 +588,7 @@ fn server_call(service: &mut Service, uid: u32, hold: Option<Hold>, route: impl 
     }
     // A refresh token a run could not keep is the session's only live one: the spent one in the connection would end it
     apply_kept(&persists, uid, store, &mut connection);
+    keep_second_key(store, &mut connection);
     let Some(busy) = service.sync.take_busy(uid) else { return Next::refuse(Refusal::Failed) };
     let net = service.sync.net.clone();
     let closes = service.closes_so_far(uid);

@@ -28,7 +28,9 @@ pub const DEVICE_NAME: &str = crate::sync::DEVICE_NAME;
 pub const DEVICE_KIND: &str = "amethystora";
 /// What this vault can do, as it says at every sign-in and refresh of a server that asks (`crypto.md`, "What a device
 /// supports")
-pub const CLIENT_FEATURES: &[&str] = &["opaque2", "sig2"];
+pub const CLIENT_FEATURES: &[&str] = &["opaque2", "sig2", DEVICE_PROOF];
+/// The server keeps a second device key's hash, and this vault signs with one (`crypto.md`, "Device proofs")
+pub const DEVICE_PROOF: &str = "device-proof-2";
 
 /// Every word a Kemlock back end stops with, as `Problem::Kemlock` carries it: stable, for the socket, the window and `vault.just`
 pub mod word {
@@ -60,6 +62,8 @@ pub mod word {
     pub const SIGN_IN_KEYS_CHANGED: &str = "sign-in-keys-changed";
     /// The account's signing keys are older than ones this vault has seen for it
     pub const KEYS_OLDER: &str = "keys-older";
+    /// The server would not take the proof of this device's second key
+    pub const DEVICE_PROOF_REFUSED: &str = "device-proof-refused";
     /// The server's keys for the account do not check out (the bundle's signature, its id, its keys)
     pub const KEYS_INVALID: &str = "keys-invalid";
     /// Items under another key version than the one connected

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::kemlock::conv::{Uuid, b64_decode, b64_encode};
+use crate::kemlock::device_proof::SecondKey;
 use crate::kemlock::keys::{auth_secret, password_wrap_key, unwrap_root_key};
 use crate::kemlock::kx1::Kx1PublicKey;
 use crate::kemlock::master::{Confirm, KdfParams};
@@ -116,6 +117,8 @@ pub struct Proven {
 /// What a login holds while the person types the email's code: five minutes' worth, in memory only
 pub struct Pending {
     pub dpop_hex: Zeroizing<String>,
+    /// The second device key made with it
+    pub second_hex: Zeroizing<String>,
     pub challenge: String,
     pub email: String,
     pub master: Key,
@@ -448,6 +451,8 @@ fn two_factor_of(methods: &[String]) -> Problem {
 /// again with what they gave.
 pub fn sign_in(http: &mut dyn Http, attempt: &Attempt<'_>, derive: &Derive<'_>) -> Result<Step, Problem> {
     let mut api = KemApi::new(http, attempt.server, attempt.dpop);
+    // A new DPoP key, so a new second key: both are kept with the tokens, in one record
+    api.second = Some(SecondKey::generate());
     let config = read_config(&api.config()?).ok_or(Problem::Kemlock(word::NOT_KEMLOCK))?;
     if !["opaque", "dpop", "sync"].iter().all(|feature| config.has(feature)) {
         return Err(Problem::Kemlock(word::SERVER_TOO_OLD));
@@ -498,6 +503,7 @@ fn with_signed(api: &mut KemApi<'_>, attempt: &Attempt<'_>, master: Key, proven:
                     }
                 };
                 let pending = Box::new(Pending {
+                    second_hex: api.second.as_ref().ok_or(Problem::BadResponse)?.to_hex(),
                     dpop_hex: attempt.dpop.to_hex(),
                     challenge,
                     email: attempt.email.to_string(),
@@ -536,6 +542,7 @@ pub fn finish_pending(http: &mut dyn Http, server: &Server, pending: Pending, an
     }
     let dpop = DpopKey::from_hex(&pending.dpop_hex).ok_or(Problem::BadResponse)?;
     let mut api = KemApi::new(http, server, &dpop);
+    api.second = Some(SecondKey::from_hex(&pending.second_hex).ok_or(Problem::BadResponse)?);
     // The nonce is the server's to hand out again by the first refusal
     api.config()?;
     let tokens = match answer.method {
@@ -593,6 +600,8 @@ fn finish(api: &mut KemApi<'_>, attempt: &Attempt<'_>, master: Key, proven: Prov
 
     let state = KemlockState {
         dpop_key: attempt.dpop.to_hex().to_string(),
+        second_key: api.second.as_ref().map(|second| second.to_hex().to_string()),
+        second_hash: api.proved.clone(),
         secret_key: attempt.secret_key.cloned(),
         device_id: tokens.device_id.clone(),
         key_version,

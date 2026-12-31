@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use super::bundle::{Bundle, fingerprint_groups, fingerprint_text};
+use super::device_proof::{self, SecondKey};
 use super::conv::{Owner, Uuid, b64_decode, b64_encode, item_uuid, legacy_item_uuid, legacy_space_uuid, lp};
 use super::item::{Kem1Body, Kem1Item, WireItem, item_aad, wrap_aad};
 use super::keys::{Child, PrivateKeys, auth_secret, child_key, password_wrap_key, root_wrap_aad, unwrap_root_key, user_key, wrap_root_key_with_nonce};
@@ -1402,5 +1403,28 @@ fn decoders_never_panic_on_damaged_input() {
             let _ = Uuid::parse(&text);
             let _ = Owner::parse(&text);
         }
+    }
+}
+
+// --- the second device key -------------------------------------------------------------------------------------------------
+
+#[test]
+fn device_proof_vectors() {
+    let file = load(include_str!("../../tests/kemlock-vectors/device-proof.json"));
+    for case in cases(&file) {
+        let name = &case["name"];
+        let key = SecondKey::from_hex(case["mldsa_seed"].as_str().unwrap()).unwrap();
+        let public = key.public_key();
+        assert_eq!(public, bytes(&case["public_key"]), "{name}");
+        assert_eq!(device_proof::key_hash(&public)[..], bytes(&case["key_hash"])[..], "{name}");
+        let purpose = u8::try_from(case["purpose"].as_u64().unwrap()).unwrap();
+        let (proof, subject) = (case["proof"].as_str().unwrap(), bytes(&case["subject"]));
+        let message = device_proof::message(purpose, proof, &subject);
+        assert_eq!(message, bytes(&case["message"]), "{name}");
+        let signature = bytes(&case["signature"]);
+        assert!(device_proof::verify(&public, &message, &signature), "{name}");
+        let own = key.sign(purpose, proof, &subject).unwrap();
+        assert!(device_proof::verify(&public, &message, &own), "{name}");
+        assert!(!device_proof::verify(&public, &device_proof::message(purpose, proof, b"other"), &signature), "{name}");
     }
 }

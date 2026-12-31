@@ -658,6 +658,14 @@ pub(crate) fn save_connection(store: &mut Store, connection: &Connection) -> Res
     store.put(KIND_CONNECTION, CONNECTION_ID, "account", &Value::Null, Approval::Never, &value).map(|_| ())
 }
 
+/// Gives a connection made before there was a second device key its own, saved before a run can send it: a key that could not be
+/// saved is not used
+pub(crate) fn keep_second_key(store: &mut Store, connection: &mut Connection) {
+    if connection.kemlock.make_second() && save_connection(store, connection).is_err() {
+        connection.kemlock.second_key = None;
+    }
+}
+
 /// The accounts a Secret Key was used for from this vault: a list of addresses and emails, and no key. It is an item of its own, so
 /// that it stays when the connection goes, and of the connection's kind, so that no program reads, sets or removes it.
 const KEY_USED_ID: &str = "secret-key-used";
@@ -926,6 +934,7 @@ fn prepare_run(service: &mut Service, uid: u32, manual: bool, accept: bool) -> R
     let Some(store) = service.first_open(uid) else { return Err(Refusal::Closed) };
     let Some(mut connection) = load_connection(store) else { return Err(Refusal::Refused) };
     apply_kept(&persists, uid, store, &mut connection);
+    keep_second_key(store, &mut connection);
     adopt_local_settings(store, &connection);
     let Gathered { links, locals, unreadable, links_unreadable } = gather(store, &connection);
     let writer = store.batch_writer();

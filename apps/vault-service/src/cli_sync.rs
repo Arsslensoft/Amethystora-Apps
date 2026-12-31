@@ -133,6 +133,7 @@ fn problem_text(args: &Args, answer: &Value) -> String {
         "sign-in-downgrade" => "This server offers only an older sign-in than this vault used for this account. If it was just restored from a backup, choose Server was restored.".to_string(),
         "wrong-password-pinned" => "Wrong email or password. If your server was just restored from a backup, choose Server was restored.".to_string(),
         "sign-in-keys-changed" => "The server's sign-in keys changed. Try again in a few minutes.".to_string(),
+        "device-proof-refused" => "The server refused this computer's second key. Connect to the server again to sign in with new keys.".to_string(),
         "keys-older" => "The server handed out older keys for this account than this vault has seen, so nothing was opened. Check with whoever runs the server.".to_string(),
         _ => format!("It did not work: {name}"),
     };

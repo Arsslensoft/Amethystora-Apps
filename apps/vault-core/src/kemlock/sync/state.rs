@@ -6,7 +6,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::kemlock::device_proof::SecondKey;
 use crate::kemlock::secret_key::{self, SecretKey};
+
+/// The second device key the server holds can't be read
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SecondKeyLost;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct KemlockState {
@@ -16,6 +21,12 @@ pub struct KemlockState {
     /// never sent. A run does not need it
     #[serde(default, with = "secret_key::kept")]
     pub secret_key: Option<SecretKey>,
+    /// The second device key's seed, in hex: made for the DPoP key, saved before it is first sent, never replaced alone
+    #[serde(default)]
+    pub second_key: Option<String>,
+    /// The hash of the second key the server last answered tokens to: with that key gone, the session is signed in to again
+    #[serde(default)]
+    pub second_hash: Option<String>,
     pub device_id: String,
     /// The key version of the account's bundle and of every item this client writes
     pub key_version: u32,
@@ -41,6 +52,25 @@ pub struct KemlockState {
 }
 
 impl KemlockState {
+    /// The second key to sign with. `Err` is a key the server holds that can't be read here: it is not made again, the person
+    /// signs in again and both keys are new
+    pub fn second(&self) -> Result<Option<SecondKey>, SecondKeyLost> {
+        match &self.second_key {
+            Some(text) => SecondKey::from_hex(text).map(Some).ok_or(SecondKeyLost),
+            None if self.second_hash.is_some() => Err(SecondKeyLost),
+            None => Ok(None),
+        }
+    }
+
+    /// Makes the second key of a connection that has none. Whether it did: the connection is saved before the key is used
+    pub fn make_second(&mut self) -> bool {
+        if !matches!(self.second(), Ok(None)) {
+            return false;
+        }
+        self.second_key = Some(SecondKey::generate().to_hex().to_string());
+        true
+    }
+
     pub fn params(&self) -> crate::kemlock::master::KdfParams {
         crate::kemlock::master::KdfParams { memory_kib: self.kdf_memory_kib, iterations: self.kdf_iterations, parallelism: self.kdf_parallelism }
     }
@@ -54,6 +84,8 @@ pub struct News {
     pub manifest_counter: Option<u64>,
     pub manifest_sha256: Option<String>,
     pub held: Option<BTreeMap<String, i64>>,
+    /// The second key's hash, when tokens were answered to its proof
+    pub second_hash: Option<String>,
 }
 
 impl KemlockState {
@@ -68,6 +100,9 @@ impl KemlockState {
         }
         if let Some(held) = news.held {
             self.held = held;
+        }
+        if news.second_hash.is_some() {
+            self.second_hash = news.second_hash;
         }
     }
 }

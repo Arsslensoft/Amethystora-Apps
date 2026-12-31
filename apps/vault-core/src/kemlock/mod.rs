@@ -13,6 +13,7 @@ use std::fmt;
 pub mod aead;
 pub mod bundle;
 pub mod conv;
+pub mod device_proof;
 pub mod item;
 pub mod keys;
 pub mod kma1;

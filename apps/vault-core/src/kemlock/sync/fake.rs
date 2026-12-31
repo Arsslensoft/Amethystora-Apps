@@ -67,6 +67,8 @@ use super::dpop;
 mod combined;
 pub use combined::Combined;
 
+use crate::kemlock::device_proof::{self, PURPOSE_REFRESH, PURPOSE_SIGN_IN};
+
 pub const BASE: &str = "https://kemlock.example.test";
 pub const TOTP_CODE: &str = "123456";
 pub const EMAIL_CODE: &str = "246810";
@@ -125,6 +127,8 @@ pub enum Attack {
     ManifestMissing,
     /// The manifest is served with a signature that is not the signer's
     ManifestBadSignature,
+    /// The next device proof is found bad
+    DeviceProofInvalid,
     /// The next combined start is refused as if the server's keys changed
     SignInKeysChanged,
     /// The next combined finish finds its login state gone
@@ -231,6 +235,8 @@ struct Sess {
     refresh_ok: bool,
     reason: &'static str,
     current_refresh: String,
+    /// The hash of the second device key, once a request that gave tokens showed its proof
+    second: Option<[u8; 32]>,
 }
 
 /// An item as the server keeps it
@@ -474,6 +480,8 @@ pub struct FakeKemlock {
     pub config_override: Option<(u16, Value)>,
     /// The sign-in with either protocol (`combine`); without it the server is from before it
     combined: Option<Combined>,
+    /// The hash of the second key whose proof the request being answered showed
+    presented: Option<[u8; 32]>,
     attacks: Vec<Attack>,
     /// The cursor the last page with more to come handed out (GoneAfterAPage)
     more_cursor: Option<String>,
@@ -505,6 +513,7 @@ impl FakeKemlock {
             real_argon2: false,
             config_override: None,
             combined: None,
+            presented: None,
             attacks: Vec::new(),
             more_cursor: None,
             setup: ServerSetup::<Suite>::new(&mut Kernel),
@@ -903,9 +912,9 @@ impl FakeKemlock {
     fn issue(&mut self, account: usize, jkt: &str, device: &str) -> Value {
         let mut random = [0u8; 24];
         crate::seal::random(&mut random);
-        let (access, refresh) = (format!("at.{}", b64_encode(&random)), format!("rt.{}", b64_encode(&sha(&random))));
+        let (access, refresh) = (format!("at.{}", b64_encode(&random)), b64_encode(&sha(&random)));
         let session = self.sessions.len();
-        self.sessions.push(Sess { account, device: device.to_string(), jkt: jkt.to_string(), alive: true, refresh_ok: true, reason: "", current_refresh: refresh.clone() });
+        self.sessions.push(Sess { account, device: device.to_string(), jkt: jkt.to_string(), alive: true, refresh_ok: true, reason: "", current_refresh: refresh.clone(), second: self.presented });
         self.access.insert(access.clone(), (session, self.now() + self.access_ttl));
         self.refresh.insert(refresh.clone(), session);
         self.token_object(account, device, &access, &refresh)
@@ -914,6 +923,39 @@ impl FakeKemlock {
     fn token_object(&self, account: usize, device: &str, access: &str, refresh: &str) -> Value {
         json!({"tokenType": "DPoP", "accessToken": access, "expiresIn": self.access_ttl, "refreshToken": refresh, "refreshExpiresIn": 30 * 86_400,
                "userId": self.accounts[account].id.to_string(), "deviceId": device, "admin": false})
+    }
+
+    /// The server as after a version from before second keys: it looks at none it was given
+    pub fn forget_second_keys(&mut self) {
+        for session in &mut self.sessions {
+            session.second = None;
+        }
+    }
+
+    /// Takes `deviceProof` off a request to a server that keeps second keys, once it checks out. A server that does not list
+    /// them leaves it, and refuses the member as unknown
+    fn take_device_proof(&mut self, request: &mut Request) -> R<()> {
+        self.presented = None;
+        if !self.features.iter().any(|feature| feature == "device-proof-2") {
+            return Ok(());
+        }
+        let Ok(Value::Object(mut body)) = serde_json::from_slice::<Value>(&request.body) else { return Ok(()) };
+        let Some(proof) = body.remove("deviceProof") else { return Ok(()) };
+        let invalid = || Reply::problem(401, "device-proof-invalid", "the device proof does not check out");
+        let (purpose, name) = if request.url.ends_with("/auth/token") {
+            (PURPOSE_REFRESH, "refreshToken")
+        } else {
+            (PURPOSE_SIGN_IN, if body.contains_key("loginState") { "loginState" } else { "challenge" })
+        };
+        let decoded = |value: Option<&Value>| value.and_then(Value::as_str).and_then(|text| b64_decode(text).ok());
+        let (public, signature, subject) = (decoded(proof.get("publicKey")).ok_or_else(invalid)?, decoded(proof.get("signature")).ok_or_else(invalid)?, decoded(body.get(name)).ok_or_else(invalid)?);
+        let header = request.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("dpop")).map(|(_, value)| value.clone()).ok_or_else(invalid)?;
+        if self.take_attack(|a| matches!(a, Attack::DeviceProofInvalid)).is_some() || !device_proof::verify(&public, &device_proof::message(purpose, &header, &subject), &signature) {
+            return Err(invalid());
+        }
+        self.presented = Some(device_proof::key_hash(&public));
+        request.body = Zeroizing::new(serde_json::to_vec(&Value::Object(body)).unwrap_or_default());
+        Ok(())
     }
 
     fn route(&mut self, request: &Request, rest: &str) -> R<Reply> {
@@ -1322,7 +1364,13 @@ impl FakeKemlock {
         }
         let mut random = [0u8; 24];
         crate::seal::random(&mut random);
-        let (access, refresh) = (format!("at.{}", b64_encode(&random)), format!("rt.{}", b64_encode(&sha(&random))));
+        let (access, refresh) = (format!("at.{}", b64_encode(&random)), b64_encode(&sha(&random)));
+        // A session with a second key's hash is renewed only with that key's proof
+        match (self.sessions[session].second, self.presented) {
+            (Some(_), None) => return Err(Reply::problem(401, "device-proof-required", "a device proof is needed")),
+            (Some(held), Some(given)) if held != given => return Err(Reply::problem(401, "device-proof-mismatch", "another second key")),
+            _ => self.sessions[session].second = self.presented.or(self.sessions[session].second),
+        }
         self.sessions[session].current_refresh = refresh.clone();
         self.access.insert(access.clone(), (session, self.now() + self.access_ttl));
         self.refresh.insert(refresh.clone(), session);
@@ -1664,7 +1712,8 @@ impl Http for FakeKemlock {
         let body = String::from_utf8_lossy(&request.body[..request.body.len().min(64 * 1024)]).to_string();
         self.seen.push(Seen { method: request.method.to_string(), url: request.url.clone(), headers: request.headers.iter().map(|(n, v)| (n.to_ascii_lowercase(), v.clone())).collect(), body });
         let Some(rest) = request.url.strip_prefix(self.listen.as_str()).filter(|rest| rest.starts_with('/')).map(str::to_string) else { return Err(NetFailure::NotAllowed) };
-        let mut reply = match self.route(&request, &rest) {
+        let mut request = request;
+        let mut reply = match self.take_device_proof(&mut request).and_then(|()| self.route(&request, &rest)) {
             Ok(reply) | Err(reply) => reply,
         };
         reply.headers.push(("dpop-nonce".into(), self.nonce()));

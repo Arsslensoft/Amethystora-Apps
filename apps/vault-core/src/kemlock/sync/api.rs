@@ -6,13 +6,14 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use crate::kemlock::conv::{b64_decode, b64_encode};
+use crate::kemlock::device_proof::{self, PURPOSE_REFRESH, PURPOSE_SIGN_IN, SecondKey};
 use crate::kemlock::item::WireItem;
 use crate::kemlock::opaque2;
 use crate::sync::address::Server;
 use crate::sync::api::{self, Expired, Http, Problem, Request};
 
 use super::dpop::DpopKey;
-use super::word;
+use super::{DEVICE_PROOF, word};
 
 const MOST_PAGE: usize = 32 * 1024 * 1024;
 const MOST_PROBLEM: usize = 64 * 1024;
@@ -164,6 +165,17 @@ pub struct KemApi<'a> {
     pub access: Option<Zeroizing<String>>,
     /// What the server's config listed, once it was read
     pub features: Option<Vec<String>>,
+    /// The second device key, which signs beside the DPoP key on a server that keeps one
+    pub second: Option<SecondKey>,
+    /// The hash (hex) of the second key the server last answered tokens to with its proof
+    pub proved: Option<String>,
+}
+
+/// What a second key's proof is made over, beside the request's own DPoP proof
+#[derive(Clone, Copy)]
+struct Signed<'a> {
+    purpose: u8,
+    subject: &'a [u8],
 }
 
 /// `<address>/kem/v1`
@@ -200,12 +212,18 @@ pub fn parse_http_date(text: &str) -> Option<i64> {
 
 impl<'a> KemApi<'a> {
     pub fn new(http: &'a mut dyn Http, server: &Server, key: &'a DpopKey) -> KemApi<'a> {
-        KemApi { http, base: base_of(server), key, nonce: None, skew: 0, access: None, features: None }
+        KemApi { http, base: base_of(server), key, nonce: None, skew: 0, access: None, features: None, second: None, proved: None }
     }
 
     /// One request, signed as `mode` says. A refused nonce is tried again once with the one the server gave; nothing else is
     /// retried, and a 5xx or a 429 is a problem of its own.
     pub fn send(&mut self, method: &'static str, path: &str, body: Option<Vec<u8>>, content_type: &'static str, mode: Mode, extra: &[(&'static str, String)]) -> Result<Answer, Problem> {
+        self.dispatch(method, path, body, content_type, mode, extra, None)
+    }
+
+    /// `send`, adding `deviceProof` to a JSON body when `signed` says what it is made over: a new one for every proof sent
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch(&mut self, method: &'static str, path: &str, body: Option<Vec<u8>>, content_type: &'static str, mode: Mode, extra: &[(&'static str, String)], signed: Option<(&Value, Signed<'_>)>) -> Result<Answer, Problem> {
         // A path that starts with `/v2` is the second version's, beside the first's
         let url = match path.strip_prefix("/v2/") {
             Some(rest) => format!("{}/v2/{rest}", self.base.strip_suffix("/v1").unwrap_or(&self.base)),
@@ -217,18 +235,27 @@ impl<'a> KemApi<'a> {
             let skew_then = self.skew;
             let mut headers: Vec<(&'static str, String)> = vec![("Accept", "application/json".to_string()), ("User-Agent", crate::sync::USER_AGENT.to_string())];
             let token = if mode == Mode::Token { self.access.as_ref().map(|token| token.as_str().to_string()) } else { None };
+            let mut payload = body.clone();
             if mode != Mode::Open {
                 let proof = self.key.proof(method, &url, token.as_deref(), self.nonce.as_deref(), unix_now() + self.skew);
+                if let Some((value, signed)) = signed {
+                    // Never sent without it because it could not be made: that is for another time
+                    let second = self.second.as_ref().ok_or(Problem::BadResponse)?;
+                    let signature = second.sign(signed.purpose, &proof, signed.subject).ok_or(Problem::BadResponse)?;
+                    let mut value = value.clone();
+                    value["deviceProof"] = json!({"publicKey": b64_encode(&second.public_key()), "signature": b64_encode(&signature)});
+                    payload = Some(serde_json::to_vec(&value).map_err(|_| Problem::BadResponse)?);
+                }
                 headers.push(("DPoP", proof));
             }
             if let Some(token) = &token {
                 headers.push(("Authorization", format!("DPoP {token}")));
             }
-            if body.is_some() {
+            if payload.is_some() {
                 headers.push(("Content-Type", content_type.to_string()));
             }
             headers.extend(extra.iter().cloned());
-            let request = Request { method, url: url.clone(), headers, body: Zeroizing::new(body.clone().unwrap_or_default()) };
+            let request = Request { method, url: url.clone(), headers, body: Zeroizing::new(payload.unwrap_or_default()) };
             let response = self.http.call(request).map_err(Problem::Net)?;
             let headers: Vec<(String, String)> = response.headers;
             if let Some((_, nonce)) = headers.iter().find(|(name, _)| name == "dpop-nonce")
@@ -279,16 +306,64 @@ impl<'a> KemApi<'a> {
     }
 
     /// A sign-in's request, asked again when the server says the account is busy with another change
-    fn patient(&mut self, path: &str, body: &Value, mode: Mode) -> Result<Answer, Problem> {
+    fn patient(&mut self, path: &str, body: &Value, signed: Option<Signed<'_>>) -> Result<Answer, Problem> {
         let mut tries = 0;
         loop {
-            let answer = self.json_post(path, body, mode)?;
+            let answer = match signed {
+                Some(signed) => self.dispatch("POST", path, None, "application/json", Mode::Proof, &[], Some((body, signed)))?,
+                None => self.json_post(path, body, Mode::Proof)?,
+            };
             if answer.status != 503 || answer.slug.as_deref() != Some("account-busy") || tries >= BUSY_TRIES {
                 return Ok(answer);
             }
             tries += 1;
             let wait = answer.header("retry-after").and_then(|after| after.parse::<u64>().ok()).unwrap_or(1).min(BUSY_WAIT_MOST);
             std::thread::sleep(std::time::Duration::from_secs(wait));
+        }
+    }
+
+    /// A request that starts or renews a session, with the second key's proof where the server keeps one (`crypto.md`, "Device
+    /// proofs"). `subject` is the base64url value of the request the proof is about. What the server says about the proof is
+    /// settled here, each repeat at most once; any other answer is the caller's.
+    fn with_proof(&mut self, path: &str, body: &Value, purpose: u8, subject: &str) -> Result<Answer, Problem> {
+        let mut with = self.second.is_some() && self.offers(DEVICE_PROOF)?;
+        let subject = if self.second.is_some() { b64_decode(subject).map_err(|_| Problem::BadResponse) } else { Ok(Vec::new()) };
+        let refused = || Problem::Kemlock(word::DEVICE_PROOF_REFUSED);
+        let (mut without_tried, mut with_tried, mut invalid_tried) = (false, false, false);
+        loop {
+            let signed = match &subject {
+                _ if !with => None,
+                Ok(subject) => Some(Signed { purpose, subject }),
+                Err(problem) => return Err(problem.clone()),
+            };
+            let answer = self.patient(path, body, signed)?;
+            match (answer.status, answer.slug.as_deref()) {
+                // A server that no longer knows the member
+                (400, Some("invalid-request")) if with && !without_tried => {
+                    self.features = None;
+                    self.offers(DEVICE_PROOF)?;
+                    (without_tried, with) = (true, false);
+                }
+                (401, Some("device-proof-required")) if !with && !with_tried && !without_tried => {
+                    self.features = None;
+                    // The server holds a key's hash for this session: with no key there is nothing to do but sign in again
+                    if self.second.is_none() || !self.offers(DEVICE_PROOF)? {
+                        return Err(Problem::LoginExpired);
+                    }
+                    (with_tried, with) = (true, true);
+                }
+                (401, Some("device-proof-invalid")) if with && !invalid_tried => invalid_tried = true,
+                // Another second key is the one the server holds: the session is over
+                (401, Some("device-proof-mismatch")) => return Err(Problem::LoginExpired),
+                (401, Some("device-proof-invalid" | "device-proof-required")) => return Err(refused()),
+                _ => {
+                    let tokens = answer.ok() && answer.json().is_ok_and(|body| body.get("accessToken").is_some() || body.get("tokens").is_some_and(|tokens| !tokens.is_null()));
+                    if with && tokens {
+                        self.proved = self.second.as_ref().map(|second| crate::seal::hex(&device_proof::key_hash(&second.public_key())));
+                    }
+                    return Ok(answer);
+                }
+            }
         }
     }
 
@@ -311,7 +386,8 @@ impl<'a> KemApi<'a> {
     /// The last message of a sign-in, whose device may say what this vault can do. A server that no longer knows that member
     /// gets the message once more without it (`crypto.md`, "What a device supports").
     fn finishing(&mut self, path: &str, body: &Value) -> Result<Answer, Problem> {
-        let answer = self.patient(path, body, Mode::Proof)?;
+        let subject = body["loginState"].as_str().unwrap_or_default();
+        let answer = self.with_proof(path, body, PURPOSE_SIGN_IN, subject)?;
         if answer.status != 400 || body["device"].get("clientFeatures").is_none() {
             return Ok(answer);
         }
@@ -323,7 +399,7 @@ impl<'a> KemApi<'a> {
         if let Some(device) = plain["device"].as_object_mut() {
             device.remove("clientFeatures");
         }
-        self.patient(path, &plain, Mode::Proof)
+        self.with_proof(path, &plain, PURPOSE_SIGN_IN, subject)
     }
 
     pub fn prelogin(&mut self, email: &str) -> Result<Value, Problem> {
@@ -376,7 +452,7 @@ impl<'a> KemApi<'a> {
         if let Some(request) = opaque1 {
             body["opaque1Request"] = json!(b64_encode(request));
         }
-        let answer = self.patient("/v2/auth/sign-in/start", &body, Mode::Proof)?;
+        let answer = self.patient("/v2/auth/sign-in/start", &body, None)?;
         match (answer.status, answer.slug.as_deref()) {
             (404 | 405, _) => return Ok(SignInStarted::NoSuchRoute),
             (409, Some("sign-in-keys-changed")) => return Ok(SignInStarted::KeysChanged),
@@ -427,7 +503,7 @@ impl<'a> KemApi<'a> {
         let part = |from: usize, to: usize| b64_encode(&request[from..to]);
         let epoch = u32::from_be_bytes(request[..4].try_into().expect("a login request"));
         let body = json!({"email": email, "epoch": epoch, "clientNonce": part(4, 36), "ctS": part(36, 1636), "ephCPk": part(1636, 3236), "sealedOprfReq": part(3236, 3296)});
-        let answer = self.patient("/v2/auth/login/start", &body, Mode::Proof)?;
+        let answer = self.patient("/v2/auth/login/start", &body, None)?;
         if !answer.ok() {
             return Err(answer.problem());
         }
@@ -456,7 +532,7 @@ impl<'a> KemApi<'a> {
             "recovery" => ("/auth/two-factor/recovery", json!({"challenge": challenge, "code": code})),
             _ => return Err(Problem::Unsupported),
         };
-        let answer = self.json_post(path, &body, Mode::Proof)?;
+        let answer = self.with_proof(path, &body, PURPOSE_SIGN_IN, challenge)?;
         Self::tokens_of_second_step(&answer)
     }
 
@@ -484,7 +560,7 @@ impl<'a> KemApi<'a> {
 
     /// A security key's answer, as the `PublicKeyCredential` JSON a browser would send
     pub fn key_step(&mut self, challenge: &str, credential: &Value) -> Result<Tokens, Problem> {
-        let answer = self.json_post("/auth/two-factor/webauthn", &json!({"challenge": challenge, "credential": credential}), Mode::Proof)?;
+        let answer = self.with_proof("/auth/two-factor/webauthn", &json!({"challenge": challenge, "credential": credential}), PURPOSE_SIGN_IN, challenge)?;
         Self::tokens_of_second_step(&answer)
     }
 
@@ -500,14 +576,14 @@ impl<'a> KemApi<'a> {
         if self.offers("client-features")? {
             body["clientFeatures"] = json!(super::CLIENT_FEATURES);
         }
-        let mut answer = self.json_post("/auth/token", &body, Mode::Proof)?;
+        let mut answer = self.with_proof("/auth/token", &body, PURPOSE_REFRESH, refresh_token)?;
         if answer.status == 400 && body.get("clientFeatures").is_some() {
             self.features = None;
             if !self.offers("client-features")? {
                 if let Some(members) = body.as_object_mut() {
                     members.remove("clientFeatures");
                 }
-                answer = self.json_post("/auth/token", &body, Mode::Proof)?;
+                answer = self.with_proof("/auth/token", &body, PURPOSE_REFRESH, refresh_token)?;
             }
         }
         if answer.status == 401 && answer.slug.as_deref() != Some("session-ended") {

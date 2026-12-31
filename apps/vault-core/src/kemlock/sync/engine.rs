@@ -167,6 +167,8 @@ struct Session<'a> {
 impl Session<'_> {
     fn login(&mut self) -> Result<(), Problem> {
         let refresh = self.refresh.clone().ok_or(Problem::LoginExpired)?;
+        // Never a refresh without the proof the server expects: a key that is gone means signing in again
+        self.api.second = self.connection.kemlock.second().map_err(|_| Problem::LoginExpired)?;
         let tokens = self.api.refresh(&refresh)?;
         // The old token is spent: the new one is what the run hands back, whatever happens next, and is kept before anything uses it, or a
         // crash would leave the old one to be used twice
@@ -1089,6 +1091,7 @@ pub fn run(http: &mut dyn Http, convert: &dyn Convert, input: Input, persist: &P
                 outcome.problem = result.err();
                 outcome.access = session.api.access.clone().map(|token| Access { token, until_ms: session.until_ms });
                 outcome.refresh = session.refresh.clone();
+                news.second_hash = session.api.proved.clone();
                 outcome.kemlock = Some(news);
             }
             (Err(problem), _) => outcome.problem = Some(problem),

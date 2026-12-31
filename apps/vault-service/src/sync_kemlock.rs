@@ -252,6 +252,7 @@ pub fn sign_out(http: &mut dyn Http, connection: &Connection) {
     let Some(key) = DpopKey::from_hex(&state.dpop_key) else { return };
     let server = connection.server();
     let mut api = KemApi::new(http, &server, &key);
+    api.second = state.second().ok().flatten();
     let Some(refresh) = connection.refresh.as_deref() else { return };
     let Ok(tokens) = api.refresh(refresh) else { return };
     api.access = Some(tokens.access);

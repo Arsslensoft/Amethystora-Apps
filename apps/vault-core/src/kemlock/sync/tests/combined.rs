@@ -178,3 +178,71 @@ fn what_the_vault_supports_goes_with_every_sign_in_and_refresh_of_a_server_that_
     assert!(client.sync(&mut server).problem.is_none());
     assert!(body(&server, "/auth/token").get("clientFeatures").is_none());
 }
+
+// --- The second device key ------------------------------------------------------------------------------------------------------
+
+fn keeping_second_keys() -> FakeKemlock {
+    let mut server = server();
+    server.features.push("device-proof-2".into());
+    server
+}
+
+#[test]
+fn a_second_key_is_made_at_sign_in_kept_and_signs_every_refresh() {
+    let mut server = keeping_second_keys();
+    let mut client = Client::connect(&mut server, EMAIL);
+    let kept = client.connection.kemlock.second_key.clone().expect("a second key");
+    assert!(client.connection.kemlock.second_hash.is_some(), "the server answered tokens to it");
+    let dpop = client.connection.kemlock.dpop_key.clone();
+    // Read back as after a restart, then refreshed
+    client.connection.kemlock = serde_json::from_str(&serde_json::to_string(&client.connection.kemlock).unwrap()).unwrap();
+    client.access = None;
+    assert!(client.sync(&mut server).problem.is_none());
+    let refresh: Value = serde_json::from_str(&server.seen.iter().rev().find(|seen| seen.path().ends_with("/auth/token")).unwrap().body).unwrap();
+    assert!(refresh.get("deviceProof").is_some());
+    assert_eq!(client.connection.kemlock.second_key.as_ref(), Some(&kept));
+    assert_eq!(client.connection.kemlock.dpop_key, dpop);
+}
+
+#[test]
+fn a_second_key_that_is_gone_leads_to_signing_in_and_to_no_request() {
+    let mut server = keeping_second_keys();
+    let mut client = Client::connect(&mut server, EMAIL);
+    client.connection.kemlock.second_key = None;
+    client.access = None;
+    server.seen.clear();
+    for _ in 0..2 {
+        assert_eq!(client.sync(&mut server).problem, Some(Problem::LoginExpired));
+    }
+    assert!(server.seen.is_empty(), "no refresh without its proof");
+}
+
+#[test]
+fn a_proof_the_server_refuses_is_made_again_once_and_keeps_the_session() {
+    let mut server = keeping_second_keys();
+    let mut client = Client::connect(&mut server, EMAIL);
+    client.access = None;
+    server.attack(Attack::DeviceProofInvalid);
+    assert!(client.sync(&mut server).problem.is_none());
+    client.access = None;
+    server.attack(Attack::DeviceProofInvalid);
+    server.attack(Attack::DeviceProofInvalid);
+    server.seen.clear();
+    assert_eq!(client.sync(&mut server).problem, Some(Problem::Kemlock(word::DEVICE_PROOF_REFUSED)));
+    assert_eq!(server.requests_to("/auth/token"), 2);
+    assert!(client.sync(&mut server).problem.is_none(), "the session is still good");
+}
+
+#[test]
+fn a_server_that_stopped_keeping_second_keys_is_served_without_one() {
+    let mut server = keeping_second_keys();
+    let mut client = Client::connect(&mut server, EMAIL);
+    server.features.retain(|feature| feature != "device-proof-2");
+    client.access = None;
+    server.seen.clear();
+    // The session still holds the hash in the fake, as a server rolled back would not look at it
+    server.forget_second_keys();
+    assert!(client.sync(&mut server).problem.is_none());
+    let refresh: Value = serde_json::from_str(&server.seen.iter().rev().find(|seen| seen.path().ends_with("/auth/token")).unwrap().body).unwrap();
+    assert!(refresh.get("deviceProof").is_none());
+}
