@@ -128,7 +128,7 @@ fn problem_text(args: &Args, answer: &Value) -> String {
     let name = answer["problem"].as_str().unwrap_or("failed");
     let fallback = match name {
         "move-secret-key-account" => "This is a Klavidor account that uses a Secret Key, not an old Vaultwarden server. Nothing was sent.".to_string(),
-        "secret-key-needed" => "This vault has used a Secret Key for this account, so it is needed again. It's in your Recovery Kit or in Klavidor on another device. Run this again in a terminal and type it when asked.".to_string(),
+        "secret-key-needed" => "This vault has used a Secret Key for this account, so it is needed again. It's in your Recovery Kit or in Klavidor on another device. Run this again in a terminal and type it when asked. If the account no longer has one, add one in the web vault first.".to_string(),
         _ => format!("It did not work: {name}"),
     };
     let mut text = said(args, &format!("say-problem-{name}"), &fallback, &[("n", &answer["count"].to_string())]);
