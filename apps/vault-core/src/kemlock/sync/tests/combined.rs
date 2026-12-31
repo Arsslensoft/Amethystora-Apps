@@ -162,3 +162,19 @@ fn a_start_is_repeated_once_and_never_in_a_loop() {
     connected(remembering(&mut server, &mut memory, |_| {}));
     assert_eq!(starts(&server).len(), 2);
 }
+
+#[test]
+fn what_the_vault_supports_goes_with_every_sign_in_and_refresh_of_a_server_that_asks() {
+    let mut server = both(false);
+    let mut client = Client::connect(&mut server, EMAIL);
+    let body = |server: &FakeKemlock, path: &str| -> Value { serde_json::from_str(&server.seen.iter().rev().find(|seen| seen.path().ends_with(path)).expect(path).body).expect("JSON") };
+    assert_eq!(body(&server, "/auth/sign-in/finish")["device"]["clientFeatures"], serde_json::json!(crate::kemlock::sync::CLIENT_FEATURES));
+    client.access = None;
+    assert!(client.sync(&mut server).problem.is_none());
+    assert_eq!(body(&server, "/auth/token")["clientFeatures"], serde_json::json!(crate::kemlock::sync::CLIENT_FEATURES));
+    // A server from before it: nothing is said, and nothing is refused
+    server.features.retain(|feature| feature != "client-features");
+    client.access = None;
+    assert!(client.sync(&mut server).problem.is_none());
+    assert!(body(&server, "/auth/token").get("clientFeatures").is_none());
+}

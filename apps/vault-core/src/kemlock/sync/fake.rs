@@ -494,7 +494,7 @@ impl FakeKemlock {
             domain: domain.trim_end_matches('/').to_string(),
             listen: domain.trim_end_matches('/').to_string(),
             key_rp_override: None,
-            features: ["opaque", "dpop", "totp", "sync", "live", "manifest", "device-list", "account-keys", "sends"].iter().map(|f| f.to_string()).collect(),
+            features: ["opaque", "dpop", "totp", "sync", "live", "manifest", "device-list", "account-keys", "sends", "client-features"].iter().map(|f| f.to_string()).collect(),
             seen: Vec::new(),
             clock_offset: 0,
             access_ttl: 600,
@@ -1086,7 +1086,8 @@ impl FakeKemlock {
 
     fn device_of(&mut self, account: usize, device: &Value) -> R<String> {
         let Value::Object(map) = device else { return Err(Reply::bad("device is an object")) };
-        if let Some(key) = map.keys().find(|key| !["name", "kind", "id", "deviceType"].contains(&key.as_str())) {
+        let says = self.features.iter().any(|f| f == "client-features");
+        if let Some(key) = map.keys().find(|key| !["name", "kind", "id", "deviceType"].contains(&key.as_str()) && !(says && *key == "clientFeatures")) {
             return Err(Reply::bad(&format!("unknown device field `{key}`")));
         }
         let kind = text(map, "kind")?;
@@ -1282,7 +1283,7 @@ impl FakeKemlock {
 
     fn token(&mut self, request: &Request, path: &str) -> R<Reply> {
         let jkt = self.proof(request, path, None)?;
-        let body = body_of(request, &["grantType", "refreshToken"])?;
+        let body = body_of(request, if self.features.iter().any(|f| f == "client-features") { &["grantType", "refreshToken", "clientFeatures"] } else { &["grantType", "refreshToken"] })?;
         if text(&body, "grantType")? != "refresh_token" {
             return Err(Reply::bad("only refresh_token"));
         }

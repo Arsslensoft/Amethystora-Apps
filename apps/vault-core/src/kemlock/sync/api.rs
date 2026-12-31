@@ -162,6 +162,8 @@ pub struct KemApi<'a> {
     /// Seconds to add to this machine's clock for a proof's `iat`: what the server's `Date` said ours was off by
     pub skew: i64,
     pub access: Option<Zeroizing<String>>,
+    /// What the server's config listed, once it was read
+    pub features: Option<Vec<String>>,
 }
 
 /// `<address>/kem/v1`
@@ -198,7 +200,7 @@ pub fn parse_http_date(text: &str) -> Option<i64> {
 
 impl<'a> KemApi<'a> {
     pub fn new(http: &'a mut dyn Http, server: &Server, key: &'a DpopKey) -> KemApi<'a> {
-        KemApi { http, base: base_of(server), key, nonce: None, skew: 0, access: None }
+        KemApi { http, base: base_of(server), key, nonce: None, skew: 0, access: None, features: None }
     }
 
     /// One request, signed as `mode` says. A refused nonce is tried again once with the one the server gave; nothing else is
@@ -293,7 +295,35 @@ impl<'a> KemApi<'a> {
     // --- Before signing in ------------------------------------------------------------------------------------------------
 
     pub fn config(&mut self) -> Result<Answer, Problem> {
-        self.send("GET", "/config", None, "", Mode::Open, &[])
+        let answer = self.send("GET", "/config", None, "", Mode::Open, &[])?;
+        self.features = read_config(&answer).map(|config| config.features);
+        Ok(answer)
+    }
+
+    /// Whether the server lists a feature, by the config read for this object or one read now
+    pub fn offers(&mut self, feature: &str) -> Result<bool, Problem> {
+        if self.features.is_none() {
+            self.config()?;
+        }
+        Ok(self.features.as_ref().is_some_and(|features| features.iter().any(|have| have == feature)))
+    }
+
+    /// The last message of a sign-in, whose device may say what this vault can do. A server that no longer knows that member
+    /// gets the message once more without it (`crypto.md`, "What a device supports").
+    fn finishing(&mut self, path: &str, body: &Value) -> Result<Answer, Problem> {
+        let answer = self.patient(path, body, Mode::Proof)?;
+        if answer.status != 400 || body["device"].get("clientFeatures").is_none() {
+            return Ok(answer);
+        }
+        self.features = None;
+        if self.offers("client-features")? {
+            return Ok(answer);
+        }
+        let mut plain = body.clone();
+        if let Some(device) = plain["device"].as_object_mut() {
+            device.remove("clientFeatures");
+        }
+        self.patient(path, &plain, Mode::Proof)
     }
 
     pub fn prelogin(&mut self, email: &str) -> Result<Value, Problem> {
@@ -328,7 +358,7 @@ impl<'a> KemApi<'a> {
 
     pub fn opaque_finish(&mut self, email: &str, login_state: &str, finalization: &[u8], device: &Value) -> Result<SignedIn, Problem> {
         let body = json!({"email": email, "loginState": login_state, "finalization": b64_encode(finalization), "device": device});
-        let answer = self.json_post("/auth/opaque/finish", &body, Mode::Proof)?;
+        let answer = self.finishing("/auth/opaque/finish", &body)?;
         if answer.status == 401 {
             // A wrong password at this step: the server checked KE3
             return Err(Problem::CannotOpen);
@@ -377,7 +407,7 @@ impl<'a> KemApi<'a> {
 
     /// The last message of a combined sign-in. A lost connection is `Problem::Net`, after which the state may be spent.
     pub fn sign_in_finish(&mut self, body: &Value) -> Result<SignInFinished, Problem> {
-        let answer = self.patient("/v2/auth/sign-in/finish", body, Mode::Proof)?;
+        let answer = self.finishing("/v2/auth/sign-in/finish", body)?;
         match (answer.status, answer.slug.as_deref()) {
             (401, Some("unauthorized")) => return Ok(SignInFinished::Refused),
             (400, Some("invalid-request")) => return Ok(SignInFinished::StateGone),
@@ -408,7 +438,7 @@ impl<'a> KemApi<'a> {
     /// The last message of that sign-in
     pub fn login2_finish(&mut self, email: &str, login_state: &str, finalization: &[u8], device: &Value) -> Result<SignedIn, Problem> {
         let body = json!({"email": email, "loginState": login_state, "finalization": b64_encode(finalization), "device": device});
-        let answer = self.patient("/v2/auth/login/finish", &body, Mode::Proof)?;
+        let answer = self.finishing("/v2/auth/login/finish", &body)?;
         if answer.status == 401 && answer.slug.as_deref() == Some("unauthorized") {
             return Err(Problem::CannotOpen);
         }
@@ -465,7 +495,21 @@ impl<'a> KemApi<'a> {
 
     /// A new token pair for a refresh token, which is spent by it
     pub fn refresh(&mut self, refresh_token: &str) -> Result<Tokens, Problem> {
-        let answer = self.json_post("/auth/token", &json!({"grantType": "refresh_token", "refreshToken": refresh_token}), Mode::Proof)?;
+        let mut body = json!({"grantType": "refresh_token", "refreshToken": refresh_token});
+        // A refresh without the member says this vault can do none of them, so it goes with every one
+        if self.offers("client-features")? {
+            body["clientFeatures"] = json!(super::CLIENT_FEATURES);
+        }
+        let mut answer = self.json_post("/auth/token", &body, Mode::Proof)?;
+        if answer.status == 400 && body.get("clientFeatures").is_some() {
+            self.features = None;
+            if !self.offers("client-features")? {
+                if let Some(members) = body.as_object_mut() {
+                    members.remove("clientFeatures");
+                }
+                answer = self.json_post("/auth/token", &body, Mode::Proof)?;
+            }
+        }
         if answer.status == 401 && answer.slug.as_deref() != Some("session-ended") {
             return Err(Problem::LoginExpired);
         }

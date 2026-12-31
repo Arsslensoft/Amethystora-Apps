@@ -26,6 +26,9 @@ mod tests;
 /// What the device is called on the server, and its kind (`spec-protocol.md` 2.7)
 pub const DEVICE_NAME: &str = crate::sync::DEVICE_NAME;
 pub const DEVICE_KIND: &str = "amethystora";
+/// What this vault can do, as it says at every sign-in and refresh of a server that asks (`crypto.md`, "What a device
+/// supports")
+pub const CLIENT_FEATURES: &[&str] = &["opaque2", "sig2"];
 
 /// Every word a Kemlock back end stops with, as `Problem::Kemlock` carries it: stable, for the socket, the window and `vault.just`
 pub mod word {

@@ -26,7 +26,7 @@ use super::api::{Identity, KemApi, SignInFinished, SignInStarted, SignedIn, Toke
 use super::dpop::DpopKey;
 use super::second;
 use super::state::KemlockState;
-use super::{DEVICE_KIND, DEVICE_NAME, word};
+use super::{CLIENT_FEATURES, DEVICE_KIND, DEVICE_NAME, word};
 
 /// Argon2id, made where the service wants it made (a child of its own): the typed password, the account's salt and the settings
 pub type Derive<'a> = dyn Fn(&str, &[u8], &KdfParams) -> Result<Key, Problem> + 'a;
@@ -470,7 +470,10 @@ pub fn sign_in(http: &mut dyn Http, attempt: &Attempt<'_>, derive: &Derive<'_>) 
         });
     }
     let master = derive(attempt.password, &salt, &params)?;
-    let device = device_of(attempt);
+    let mut device = device_of(attempt);
+    if config.has("client-features") {
+        device["clientFeatures"] = json!(CLIENT_FEATURES);
+    }
     let auth = auth_secret(&master, attempt.secret_key, &salt);
     let (proven, signed) = password_exchange(&mut api, attempt, &auth, &device, prelogin)?;
     with_signed(&mut api, attempt, master, proven, params, salt, device, signed)
