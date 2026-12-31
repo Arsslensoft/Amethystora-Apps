@@ -119,6 +119,20 @@ fn said(args: &Args, name: &str, otherwise: &str, fill: &[(&str, &str)]) -> Stri
     text
 }
 
+/// What else may be wrong when a sign-in is refused: the Secret Key, or the account the vault is connected to
+fn secret_key_hint(args: &Args, answer: &Value, request: &Value, moving: bool) {
+    use amethystora_vault_core::kemlock::sync::word::{WRONG_PASSWORD_OR_SERVER, WRONG_PASSWORD_PINNED};
+    if let Some(account) = answer["kept_key_of"].as_object() {
+        let field = |name: &str| data(account.get(name).and_then(Value::as_str).unwrap_or(""));
+        let account = format!("{} at {}", field("email"), field("address"));
+        eprintln!("{}", said(args, "say-sync-other-account", "This vault is connected to {account}. For another account, disconnect first.", &[("account", &account)]));
+    } else if answer["with_secret_key"] == json!(true) {
+        eprintln!("{}", said(args, "say-sync-secret-key-refused", "The Secret Key may be the wrong one, or may have been replaced on another device.", &[]));
+    } else if !moving && request.get("secret_key").is_none() && [WRONG_PASSWORD_OR_SERVER, WRONG_PASSWORD_PINNED].iter().any(|word| answer["problem"] == json!(word)) {
+        eprintln!("{}", said(args, "say-sync-secret-key-maybe", "If your account has a Secret Key, it is needed too.", &[]));
+    }
+}
+
 /// What a server said is data: one line, nothing that moves the cursor
 fn data(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(200).collect()
@@ -604,6 +618,8 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
             word @ ("server-changed" | "sign-in-downgrade" | "wrong-password-pinned") if !moving && std::io::stdin().is_terminal() && request.get("server_restored").is_none() && request.get("server_set_up_again").is_none() => {
                 let again = word == "server-changed";
                 eprintln!("{}", problem_text(args, &answer));
+                // Before the question: a wrong Secret Key, or another account, looks the same as a restored server here
+                secret_key_hint(args, &answer, &request, moving);
                 let typed = if again {
                     kept(&mut talk, || plain(&said(args, "say-sync-set-up-again", "This server was set up again: type yes if you, or the person who runs it, did that, or press Enter to stop: ", &[])))
                 } else {
@@ -617,15 +633,7 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
             }
             _ => {
                 eprintln!("{}", problem_text(args, &answer));
-                if let Some(account) = answer["kept_key_of"].as_object() {
-                    let field = |name: &str| data(account.get(name).and_then(Value::as_str).unwrap_or(""));
-                    let account = format!("{} at {}", field("email"), field("address"));
-                    eprintln!("{}", said(args, "say-sync-other-account", "This vault is connected to {account}. For another account, disconnect first.", &[("account", &account)]));
-                } else if answer["with_secret_key"] == json!(true) {
-                    eprintln!("{}", said(args, "say-sync-secret-key-refused", "The Secret Key may be the wrong one, or may have been replaced on another device.", &[]));
-                } else if !moving && request.get("secret_key").is_none() && [amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_OR_SERVER, amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_PINNED].iter().any(|word| answer["problem"] == json!(word)) {
-                    eprintln!("{}", said(args, "say-sync-secret-key-maybe", "If your account has a Secret Key, it is needed too.", &[]));
-                }
+                secret_key_hint(args, &answer, &request, moving);
                 return Err(refusal_code(&answer));
             }
         }
