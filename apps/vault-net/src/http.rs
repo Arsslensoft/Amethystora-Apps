@@ -264,12 +264,16 @@ fn is_plain(path: &str) -> bool {
 /// The first segments of the routes of Kemlock's API
 const KEMLOCK_ROUTES: [&str; 11] = ["config", "account", "accounts", "auth", "devices", "items", "items:batch", "manifests", "sync", "live", "reports"];
 
-/// The API's own root, `/kem/v1/` right after the server's base path (the first one in the path), followed by one of its routes: an
-/// old server whose base path has `/kem/v1/` in it keeps its own routes after that, which are none of Kemlock's
+/// And of the part of it that has a second version: signing in, and the account's move to the stronger sign-in
+const KEMLOCK_V2_ROUTES: [&str; 2] = ["account", "auth"];
+
+/// The API's own root, `/kem/v1/` or `/kem/v2/` right after the server's base path (the first of either in the path), followed
+/// by one of its routes: an old server whose base path has such a root in it keeps its own routes after that, which are none of
+/// Kemlock's
 fn in_kemlock_root(path: &str) -> bool {
-    const ROOT: &str = "/kem/v1/";
-    let Some(at) = path.find(ROOT) else { return false };
-    KEMLOCK_ROUTES.contains(&path[at + ROOT.len()..].split('/').next().unwrap_or(""))
+    let roots: [(&str, &[&str]); 2] = [("/kem/v1/", &KEMLOCK_ROUTES), ("/kem/v2/", &KEMLOCK_V2_ROUTES)];
+    let Some((at, root, routes)) = roots.iter().filter_map(|(root, routes)| path.find(root).map(|at| (at, *root, *routes))).min_by_key(|(at, ..)| *at) else { return false };
+    routes.contains(&path[at + root.len()..].split('/').next().unwrap_or(""))
 }
 
 /// A path under Kemlock's API, written the way the server reads it: no dot segment, escape or empty segment for a server to resolve
@@ -680,7 +684,7 @@ mod tests {
     #[test]
     fn a_post_to_kemlock_is_any_and_a_post_to_an_old_servers_delete_is_still_refused() {
         let mut session = session("http://127.0.0.1:9");
-        for path in ["/kem/v1/items:batch", "/kem/v1/auth/opaque/start", "/kem/v1/items/3f2504e0-4f89-11d3-9a0c-0305e82c3301/files", "/kem/v1/items/x/delete"] {
+        for path in ["/kem/v1/items:batch", "/kem/v1/auth/opaque/start", "/kem/v2/auth/sign-in/start", "/kem/v2/account/sign-in/commit", "/kem/v1/items/3f2504e0-4f89-11d3-9a0c-0305e82c3301/files", "/kem/v1/items/x/delete"] {
             assert_ne!(session.request("POST", &format!("http://127.0.0.1:9{path}"), &[], b"").err(), Some(Failure::NotAllowed), "{path}");
         }
         for path in [
@@ -689,6 +693,9 @@ mod tests {
             "/api/ciphers/3f2504e0-4f89-11d3-9a0c-0305e82c3301/DELETE",
             // dressed as Kemlock's, and resolved by a server into another route
             "/kem/v1/../../api/ciphers/x/delete",
+            "/kem/v2/items/x/delete",
+            "/kem/v2/api/ciphers/x/delete",
+            "/kem/v1/y/kem/v2/auth/sign-in/start",
             "/kem/v1/%2e%2e/api/ciphers/x/delete",
             "/kem/v1//api/ciphers/x/delete",
             "/api/ciphers/x/delete?next=/kem/v1/",
