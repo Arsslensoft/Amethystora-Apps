@@ -1334,7 +1334,11 @@ fn other_keys_for_an_account_are_taken_only_once_the_person_says_to_go_on() {
     };
     assert_eq!(rig.connect()["ok"], json!(true));
     off();
-    rig.kem.lock().unwrap().replace_account_keys(EMAIL);
+    {
+        let mut server = rig.kem.lock().unwrap();
+        server.replace_account_keys(EMAIL);
+        server.sign_manifest(EMAIL);
+    }
     // What was seen is remembered after the connection ended
     let answer = rig.connect();
     assert_eq!(answer["problem"], json!("keys-older"), "{answer}");
