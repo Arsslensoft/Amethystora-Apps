@@ -7,6 +7,7 @@ use super::bundle::{Bundle, fingerprint_groups, fingerprint_text};
 use super::device_proof::{self, SecondKey};
 use super::conv::{Owner, Uuid, b64_decode, b64_encode, item_uuid, legacy_item_uuid, legacy_space_uuid, lp};
 use super::item::{Kem1Body, Kem1Item, WireItem, item_aad, wrap_aad};
+use super::item_write;
 use super::keys::{Child, PrivateKeys, auth_secret, child_key, password_wrap_key, root_wrap_aad, unwrap_root_key, user_key, wrap_root_key_with_nonce};
 use super::kx1::{Kx1PrivateKey, Kx1PublicKey};
 use super::manifest::{Entry, Manifest};
@@ -810,6 +811,47 @@ fn tombstones_have_no_ciphertext() {
     assert!(wire(&with(&format!("\"itemKey\":\"{}\"", b64_encode(&[1; 60])))).is_err());
     // A tombstone's key version is not checked: a deleted item needs none
     assert!(wire(&text.replace("\"keyVersion\":1", "\"keyVersion\":0")).is_ok());
+}
+
+// --- signed item writes ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn item_write_vectors() {
+    let file = load(include_str!("../../tests/kemlock-vectors/item-write.json"));
+    for case in cases(&file) {
+        let name = &case["name"];
+        let revision = case["revision"].as_u64().unwrap();
+        let body = if case["deleted"].as_bool().unwrap() {
+            Kem1Body::Deleted
+        } else {
+            Kem1Body::Live { ciphertext: bytes(&case["ciphertext"]), item_key: bytes(&case["item_key"]) }
+        };
+        let item = Kem1Item {
+            id: uuid(&case["item_id"]),
+            owner: Owner::from_bytes(&bytes(&case["owner"])).unwrap(),
+            kind: case["kind"].as_str().unwrap().to_string(),
+            revision,
+            key_version: case["key_version"].as_u64().unwrap() as u32,
+            body,
+        };
+        assert_eq!(case["replaces"].as_u64(), Some(revision - 1), "{name}");
+        assert_eq!(item_write::envelope_hash(&item)[..], bytes(&case["envelope_hash"])[..], "{name}");
+        let collection = (!case["collection"].is_null()).then(|| uuid(&case["collection"]));
+        let statement = item_write::statement(&item, &uuid(&case["writer"]), case["writer_key_version"].as_u64().unwrap() as u32, collection.as_ref());
+        assert_eq!(statement, bytes(&case["statement"]), "{name}");
+        let signing = Sig1PrivateKey::from_bytes(&bytes(&case["writer_private_key"])).unwrap();
+        let public = Sig1PublicKey::from_bytes(&bytes(&case["writer_public_key"])).unwrap();
+        assert_eq!(signing.public_key(), public);
+        let signature = bytes(&case["signature"]);
+        assert_eq!(signing.sign_deterministic(item_write::CONTEXT, &statement).unwrap(), signature, "{name}");
+        public.verify(item_write::CONTEXT, &statement, &signature).unwrap();
+        for context in case["wrong_contexts"].as_array().unwrap() {
+            assert!(public.verify(context.as_str().unwrap(), &statement, &signature).is_err(), "{name}");
+        }
+        for changed in case["changed_statements"].as_array().unwrap() {
+            assert!(public.verify(item_write::CONTEXT, &bytes(&changed["statement"]), &signature).is_err(), "{name}: {}", changed["name"]);
+        }
+    }
 }
 
 // --- the manifest ---------------------------------------------------------------------------------------------------------

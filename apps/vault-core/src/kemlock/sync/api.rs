@@ -901,6 +901,9 @@ pub fn wire_item(value: &Value) -> Option<WireItem> {
         item_key: text("itemKey"),
         deleted: value.get("deleted")?.as_bool()?,
         collection_id: text("collectionId"),
+        writer: text("writer"),
+        writer_key_version: value.get("writerKeyVersion").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
+        write_signature: text("writeSignature"),
         deleted_at: text("deletedAt"),
         held: value.get("held").and_then(Value::as_bool),
     })

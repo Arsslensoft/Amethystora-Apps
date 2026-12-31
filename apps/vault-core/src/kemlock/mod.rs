@@ -15,6 +15,7 @@ pub mod bundle;
 pub mod conv;
 pub mod device_proof;
 pub mod item;
+pub mod item_write;
 pub mod keys;
 pub mod kma1;
 pub mod kx1;
