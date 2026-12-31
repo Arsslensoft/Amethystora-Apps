@@ -29,6 +29,7 @@ pub const FINALIZATION: usize = 64;
 const NONCE: usize = 32;
 const ELEMENT: usize = 32;
 /// The sealed blinded element: nonce, element, tag
+#[cfg(test)]
 const SEALED_ELEMENT: usize = aead::NONCE + ELEMENT + aead::TAG;
 /// The envelope: the client's `kx1` private key, the server key's hash and the export key, sealed
 const ENVELOPE: usize = aead::NONCE + kx1::PRIVATE_KEY + 32 + 64 + aead::TAG;
