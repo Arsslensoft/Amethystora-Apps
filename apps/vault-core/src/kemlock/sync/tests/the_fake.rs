@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use super::common::*;
 use crate::kemlock::conv::{Uuid, b64_encode};
 use crate::kemlock::item::Kem1Item;
+use crate::kemlock::item_write;
 use crate::kemlock::kma1;
 use crate::kemlock::sync::api::{Answer, KemApi};
 use crate::kemlock::sync::dpop::DpopKey;
@@ -30,12 +31,13 @@ fn wire(fake: &FakeKemlock, id: &str, kind: &str, revision: u64) -> Value {
     let account = fake.account(EMAIL);
     let keys = account.keys();
     let sealed = Kem1Item::seal(&keys.item_wrap, 1, Uuid::parse(id).unwrap(), account.owner(), kind, revision, json!({"id": id, "name": "x"}).to_string().as_bytes()).unwrap();
-    serde_json::to_value(sealed.to_wire()).unwrap()
+    serde_json::to_value(item_write::signed(&sealed, &account.id, 1, &keys.sig_private).unwrap()).unwrap()
 }
 
 fn tomb(fake: &FakeKemlock, id: &str, kind: &str, revision: u64) -> Value {
     let account = fake.account(EMAIL);
-    serde_json::to_value(Kem1Item::tombstone(Uuid::parse(id).unwrap(), account.owner(), kind, revision, 1).unwrap().to_wire()).unwrap()
+    let tombstone = Kem1Item::tombstone(Uuid::parse(id).unwrap(), account.owner(), kind, revision, 1).unwrap();
+    serde_json::to_value(item_write::signed(&tombstone, &account.id, 1, &account.keys().sig_private).unwrap()).unwrap()
 }
 
 fn put(api: &mut KemApi<'_>, id: &str, item: &Value, headers: &[(&'static str, String)]) -> Answer {
@@ -98,6 +100,8 @@ fn a_batch_is_all_or_none_and_takes_only_what_the_real_one_takes() {
     let bad_key = wire_with(&a1, |item| item["itemKey"] = json!(b64_encode(&[1u8; 59])));
     let big = wire_with(&a1, |item| item["ciphertext"] = json!(b64_encode(&vec![1u8; 1024 * 1024 + 1])));
     let tomb_with_text = wire_with(&tomb(&fake, A, "login", 1), |item| item["ciphertext"] = json!(b64_encode(&[1u8; 40])));
+    // Unsigned, so that five hundred and one of them fit a body
+    let small = wire_with(&a1, |item| item.as_object_mut().unwrap().retain(|name, _| name != "writeSignature"));
     let spaced = wire_with(&a1, |item| item["collectionId"] = json!("c"));
     let not_an_id = wire_with(&a1, |item| item["id"] = json!("not-a-uuid"));
     let bad_kind = wire_with(&a1, |item| item["kind"] = json!("Not A Kind"));
@@ -106,7 +110,7 @@ fn a_batch_is_all_or_none_and_takes_only_what_the_real_one_takes() {
         assert_eq!(batch(api, json!([])).status, 400);
         assert_eq!(batch(api, json!([{"expectedRevision": null, "item": a1}, {"expectedRevision": null, "item": a1}])).status, 400);
         assert_eq!(batch(api, json!([{"expectedRevision": null, "item": a1, "surprise": 1}])).status, 400);
-        let many: Vec<Value> = (0..501).map(|_| json!({"expectedRevision": null, "item": a1})).collect();
+        let many: Vec<Value> = (0..501).map(|_| json!({"expectedRevision": null, "item": small})).collect();
         assert_eq!(batch(api, json!(many)).status, 400);
         // What an item has to be
         for (why, item, status, word) in [
@@ -134,6 +138,33 @@ fn a_batch_is_all_or_none_and_takes_only_what_the_real_one_takes() {
     });
     assert_eq!(fake.live_ids(EMAIL), vec![B.to_string()]);
     assert_eq!(fake.revision_of(EMAIL, A), Some(2));
+}
+
+#[test]
+fn a_new_accounts_vault_takes_only_writes_its_owner_signed() {
+    let mut fake = server();
+    let good = wire(&fake, A, "login", 1);
+    let other = wire(&fake, B, "login", 1);
+    let unsigned = wire_with(&good, |item| {
+        let item = item.as_object_mut().unwrap();
+        item.remove("writer");
+        item.remove("writerKeyVersion");
+        item.remove("writeSignature");
+    });
+    let half = wire_with(&good, |item| drop(item.as_object_mut().unwrap().remove("writer")));
+    let borrowed = wire_with(&good, |item| item["writeSignature"] = other["writeSignature"].clone());
+    let not_theirs = wire_with(&good, |item| item["writer"] = json!(Uuid::random_v4().to_string()));
+    let old_keys = wire_with(&good, |item| item["writerKeyVersion"] = json!(2));
+    with_api(&mut fake, |api| {
+        let write = |api: &mut KemApi<'_>, item: &Value| slug(&batch(api, json!([{"expectedRevision": null, "item": item}])));
+        assert_eq!(write(api, &unsigned), (422, "signature-required".into()));
+        assert_eq!(write(api, &half).0, 400);
+        for item in [&borrowed, &not_theirs, &old_keys] {
+            assert_eq!(write(api, item), (422, "invalid-signature".into()));
+        }
+        assert_eq!(write(api, &good).0, 200);
+    });
+    assert_eq!(fake.live_ids(EMAIL), vec![A.to_string()]);
 }
 
 #[test]

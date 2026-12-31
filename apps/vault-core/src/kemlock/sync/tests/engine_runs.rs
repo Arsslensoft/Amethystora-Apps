@@ -188,6 +188,77 @@ fn a_write_another_device_beat_it_to_is_read_again_and_tried_again_and_three_tim
     assert_eq!(fake.revision_of(EMAIL, &sid(&fake, PASSWORD_ID)), Some(2));
 }
 
+/// The stored copy names the account as its writer, at the revision it should be. The fake checked its signature when it took it
+fn written_by_the_account(fake: &FakeKemlock, id: &str, revision: u64, deleted: bool) {
+    let wire = fake.wire_of(EMAIL, id).expect("an item");
+    assert_eq!((wire.revision, wire.deleted), (revision, deleted));
+    assert_eq!((wire.writer, wire.writer_key_version), (Some(fake.account(EMAIL).id.to_string()), Some(1)));
+    assert!(wire.write_signature.is_some());
+}
+
+#[test]
+fn every_write_is_signed_new_edited_merged_tried_again_and_deleted() {
+    let mut fake = server();
+    let mut first = Client::connect(&mut fake, EMAIL);
+    first.put("password", PASSWORD_ID, with_id(password("A", "u", "p1", "a.example"), PASSWORD_ID));
+    assert_clean(&first.sync(&mut fake).problem);
+    let id = sid(&fake, PASSWORD_ID);
+    written_by_the_account(&fake, &id, 1, false);
+
+    let mut second = Client::connect(&mut fake, EMAIL);
+    assert_clean(&second.sync(&mut fake).problem);
+    edit(&mut first, "password", PASSWORD_ID, |value| {
+        value["password"] = json!("p2");
+        value["updatedAt"] = json!(1_770_000_001_000i64);
+    });
+    assert_clean(&first.sync(&mut fake).problem);
+    written_by_the_account(&fake, &id, 2, false);
+
+    // Both edited: what the merge writes over the first device's copy
+    edit(&mut second, "password", PASSWORD_ID, |value| {
+        value["password"] = json!("p3");
+        value["updatedAt"] = json!(1_770_000_002_000i64);
+    });
+    assert_clean(&second.sync(&mut fake).problem);
+    written_by_the_account(&fake, &id, 3, false);
+
+    // Another device wrote first: the run reads again, and the write it sends then is signed too
+    edit(&mut second, "password", PASSWORD_ID, |value| {
+        value["password"] = json!("p4");
+        value["updatedAt"] = json!(1_770_000_003_000i64);
+    });
+    fake.attack(Attack::StaleOnce);
+    assert_clean(&second.sync(&mut fake).problem);
+    written_by_the_account(&fake, &id, 4, false);
+
+    edit(&mut second, "password", PASSWORD_ID, |value| value["deletedAt"] = json!(1_770_000_004_000i64));
+    assert_clean(&second.sync(&mut fake).problem);
+    written_by_the_account(&fake, &id, 5, true);
+}
+
+#[test]
+fn a_server_from_before_signed_writes_is_written_to_without_a_signature() {
+    let mut fake = server();
+    fake.before_signed_writes = true;
+    let mut client = Client::connect(&mut fake, EMAIL);
+    client.put("password", PASSWORD_ID, with_id(password("A", "u", "p", "a.example"), PASSWORD_ID));
+    assert_clean(&client.sync(&mut fake).problem);
+    let wire = fake.wire_of(EMAIL, &sid(&fake, PASSWORD_ID)).expect("an item");
+    assert_eq!((wire.writer, wire.writer_key_version, wire.write_signature), (None, None, None));
+}
+
+#[test]
+fn a_write_refused_for_its_signature_says_so_and_writes_nothing() {
+    for (attack, problem) in [(Attack::RefuseSignature, Problem::KeysChanged), (Attack::SignedWritesUnsaid, Problem::Kemlock(word::SIGNATURE_REQUIRED))] {
+        let mut fake = server();
+        let mut client = Client::connect(&mut fake, EMAIL);
+        client.put("password", PASSWORD_ID, with_id(password("A", "u", "p", "a.example"), PASSWORD_ID));
+        fake.attack(attack);
+        assert_eq!(client.sync(&mut fake).problem, Some(problem));
+        assert!(fake.live_ids(EMAIL).is_empty());
+    }
+}
+
 #[test]
 fn a_cursor_the_server_forgot_is_read_again_from_nothing_once() {
     let mut fake = server();

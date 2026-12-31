@@ -53,6 +53,8 @@ use zeroize::Zeroizing;
 use crate::kemlock::bundle::Bundle;
 use crate::kemlock::conv::{Owner, OwnerKind, Uuid, b64_decode, b64_encode, item_uuid};
 use crate::kemlock::item::{Kem1Item, WireItem};
+use crate::kemlock::item_write;
+use crate::kemlock::sig2::Verifies;
 use crate::kemlock::keys::{PrivateKeys, auth_secret, password_wrap_key, user_key, wrap_root_key};
 use crate::kemlock::manifest::{Entry, Manifest};
 use crate::kemlock::master::{DEFAULT_PARAMS, KdfParams};
@@ -137,6 +139,10 @@ pub enum Attack {
     ForeignIdentity,
     /// The next combined finish answers no identity
     NoIdentity,
+    /// The next write's signature is refused
+    RefuseSignature,
+    /// The `signed-writes` route says nothing, while unsigned writes are still refused
+    SignedWritesUnsaid,
     /// The next commit of a move is made, and its answer is lost on the way
     CommitAnswerLost,
     /// Another device's move gets in before the next commit
@@ -291,6 +297,8 @@ pub struct FakeAccount {
     pub record2: Option<(u32, Vec<u8>)>,
     /// The wrap of the root key from before the move: what a restored server has
     wrap_before: Option<Vec<u8>>,
+    /// The vault takes signed writes only, as a new account's does
+    pub signed_only: bool,
     /// 0 until the account has Kemlock keys
     pub key_version: u32,
     pub root: Option<RootKey>,
@@ -486,6 +494,8 @@ pub struct FakeKemlock {
     pub real_argon2: bool,
     /// What `GET /kem/v1/config` says instead, for a server that is not one
     pub config_override: Option<(u16, Value)>,
+    /// A server from before signed item writes: no `signed-writes` route, and a write that names its writer is refused
+    pub before_signed_writes: bool,
     /// The sign-in with either protocol (`combine`); without it the server is from before it
     combined: Option<Combined>,
     /// The hash of the second key whose proof the request being answered showed
@@ -520,6 +530,7 @@ impl FakeKemlock {
             down: None,
             real_argon2: false,
             config_override: None,
+            before_signed_writes: false,
             combined: None,
             presented: None,
             attacks: Vec::new(),
@@ -608,6 +619,7 @@ impl FakeKemlock {
             kdf: DEFAULT_PARAMS,
             salt,
             record: None,
+            signed_only: true,
             record2: None,
             wrap_before: None,
             key_version: 0,
@@ -1040,6 +1052,10 @@ impl FakeKemlock {
             ("PUT", ["items", item]) => {
                 let (account, _) = self.authenticate(request, path)?;
                 self.put_item(request, account, item)
+            }
+            ("GET", ["owners", owner, "signed-writes"]) if !self.before_signed_writes => {
+                let (account, _) = self.authenticate(request, path)?;
+                self.signed_writes(account, &decode_percent(owner))
             }
             ("POST", ["items:batch"]) => {
                 let (account, _) = self.authenticate(request, path)?;
@@ -1544,6 +1560,45 @@ impl FakeKemlock {
         }
     }
 
+    fn signed_writes(&mut self, at: usize, owner: &str) -> R<Reply> {
+        let account = &self.accounts[at];
+        if owner != account.owner().to_string() {
+            return Err(Reply::problem(404, "not-found", "no such owner"));
+        }
+        let required = account.signed_only;
+        if self.take_attack(|a| *a == Attack::SignedWritesUnsaid).is_some() {
+            return Err(Reply::problem(404, "not-found", "no such route"));
+        }
+        Ok(Reply::json(200, json!({"required": required})))
+    }
+
+    /// The writer's signature, as the server checks it (`crypto.md`, "What each party checks"): the signed-in account's, under its
+    /// current key version, over this very write. None only where the account takes unsigned ones
+    fn check_signature(&mut self, at: usize, wire: &WireItem) -> R<()> {
+        let named = wire.writer.is_some() || wire.writer_key_version.is_some() || wire.write_signature.is_some();
+        if self.before_signed_writes {
+            return if named { Err(Reply::bad("unknown field `writer`")) } else { Ok(()) };
+        }
+        let invalid = || Reply::problem(422, "invalid-signature", "not the writer's signature of this write");
+        if named && self.take_attack(|a| *a == Attack::RefuseSignature).is_some() {
+            return Err(invalid());
+        }
+        let account = &self.accounts[at];
+        let (writer, version, signature) = match (&wire.writer, wire.writer_key_version, &wire.write_signature) {
+            (Some(writer), Some(version), Some(signature)) => (writer, version, signature),
+            (None, None, None) if account.signed_only => return Err(Reply::problem(422, "signature-required", "the vault takes signed writes only")),
+            (None, None, None) => return Ok(()),
+            _ => return Err(Reply::bad("writer, writerKeyVersion and writeSignature come together or not at all")),
+        };
+        if *writer != account.id.to_string() || version != account.key_version {
+            return Err(invalid());
+        }
+        let bundle = Bundle::parse(&account.public_bundle).map_err(|_| invalid())?;
+        let item = wire.kem1().map_err(|_| invalid())?;
+        let signature = b64_decode(signature).map_err(|_| invalid())?;
+        bundle.signing.check(item_write::CONTEXT, &item_write::statement(&item, &account.id, version, None), &signature).map_err(|_| invalid())
+    }
+
     /// `PUT /items/{id}`: one write, with the revision it replaces in `If-Match`, or `If-None-Match: *` for a new item
     fn put_item(&mut self, request: &Request, at: usize, item: &str) -> R<Reply> {
         let wire: WireItem = serde_json::from_slice(&request.body).map_err(|e| Reply::bad(&format!("the item: {e}")))?;
@@ -1559,6 +1614,7 @@ impl FakeKemlock {
             (None, Some(revision)) => Some(revision.trim_start_matches("W/").trim_matches('"').parse::<u64>().map_err(|_| Reply::bad("If-Match is a revision"))?),
         };
         self.check_write(at, expected, &wire)?;
+        self.check_signature(at, &wire)?;
         let id = self.store(at, wire);
         let item = &self.accounts[at].items[&id];
         let mut value = serde_json::to_value(&item.wire).unwrap_or(Value::Null);
@@ -1598,6 +1654,7 @@ impl FakeKemlock {
         }
         for (expected, wire) in &parsed {
             self.check_write(at, *expected, wire)?;
+            self.check_signature(at, wire)?;
         }
         let mut stored = Vec::new();
         for (_, wire) in parsed {
@@ -1728,7 +1785,7 @@ impl Http for FakeKemlock {
         if let Some(failure) = self.down {
             return Err(failure);
         }
-        let body = String::from_utf8_lossy(&request.body[..request.body.len().min(64 * 1024)]).to_string();
+        let body = String::from_utf8_lossy(&request.body[..request.body.len().min(1024 * 1024)]).to_string();
         self.seen.push(Seen { method: request.method.to_string(), url: request.url.clone(), headers: request.headers.iter().map(|(n, v)| (n.to_ascii_lowercase(), v.clone())).collect(), body });
         let Some(rest) = request.url.strip_prefix(self.listen.as_str()).filter(|rest| rest.starts_with('/')).map(str::to_string) else { return Err(NetFailure::NotAllowed) };
         let mut request = request;
