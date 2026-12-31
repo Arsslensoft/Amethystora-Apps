@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 
 use crate::kemlock::conv::{b64_decode, b64_encode};
 use crate::kemlock::item::WireItem;
+use crate::kemlock::opaque2;
 use crate::sync::address::Server;
 use crate::sync::api::{self, Expired, Http, Problem, Request};
 
@@ -106,6 +107,40 @@ pub struct ReportAnswer {
     pub json: Value,
 }
 
+/// How often an `account-busy` answer is asked again, and the longest it is waited for, in seconds
+const BUSY_TRIES: u32 = 2;
+const BUSY_WAIT_MOST: u64 = 10;
+
+/// What the first message of a combined sign-in came to
+pub enum SignInStarted {
+    Answered { login_state: String, opaque1: Option<Vec<u8>>, answers: Vec<SignInAnswer> },
+    /// 409 `sign-in-keys-changed`: the epochs asked about aren't the server's now
+    KeysChanged,
+    /// The server has no such route
+    NoSuchRoute,
+}
+
+/// One epoch's `opaque2` answer, as its 3,608 bytes
+pub struct SignInAnswer {
+    pub epoch: u32,
+    pub response: Vec<u8>,
+}
+
+/// The server's identity as a sign-in's last answer gives it, with its MAC under the session key
+pub struct Identity {
+    pub public_key: Vec<u8>,
+    pub mac: Vec<u8>,
+}
+
+/// What the last message of a sign-in came to
+pub enum SignInFinished {
+    Answered { signed: SignedIn, identity: Identity, move_grant: Option<String> },
+    /// 401: the password did not fit what the server holds
+    Refused,
+    /// 400 `invalid-request`: the login state may have run out
+    StateGone,
+}
+
 /// How a request is signed
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -169,7 +204,11 @@ impl<'a> KemApi<'a> {
     /// One request, signed as `mode` says. A refused nonce is tried again once with the one the server gave; nothing else is
     /// retried, and a 5xx or a 429 is a problem of its own.
     pub fn send(&mut self, method: &'static str, path: &str, body: Option<Vec<u8>>, content_type: &'static str, mode: Mode, extra: &[(&'static str, String)]) -> Result<Answer, Problem> {
-        let url = format!("{}{}", self.base, path);
+        // A path that starts with `/v2` is the second version's, beside the first's
+        let url = match path.strip_prefix("/v2/") {
+            Some(rest) => format!("{}/v2/{rest}", self.base.strip_suffix("/v1").unwrap_or(&self.base)),
+            None => format!("{}{}", self.base, path),
+        };
         let mut retried = false;
         let mut clock_retried = false;
         loop {
@@ -225,7 +264,8 @@ impl<'a> KemApi<'a> {
                 return Err(Problem::Kemlock(word::DPOP_REFUSED));
             }
             // The reports' routes say why in the same words (`breach-lookup-off`, a 429's `Retry-After`): their callers read the answer
-            if (answer.status >= 500 || answer.status == 429) && !path.starts_with("/reports/") {
+            // `account-busy` is asked again by the sign-in (`patient`)
+            if (answer.status >= 500 || answer.status == 429) && !path.starts_with("/reports/") && answer.slug.as_deref() != Some("account-busy") {
                 return Err(answer.problem());
             }
             return Ok(answer);
@@ -234,6 +274,20 @@ impl<'a> KemApi<'a> {
 
     fn json_post(&mut self, path: &str, body: &Value, mode: Mode) -> Result<Answer, Problem> {
         self.send("POST", path, Some(serde_json::to_vec(body).map_err(|_| Problem::BadResponse)?), "application/json", mode, &[])
+    }
+
+    /// A sign-in's request, asked again when the server says the account is busy with another change
+    fn patient(&mut self, path: &str, body: &Value, mode: Mode) -> Result<Answer, Problem> {
+        let mut tries = 0;
+        loop {
+            let answer = self.json_post(path, body, mode)?;
+            if answer.status != 503 || answer.slug.as_deref() != Some("account-busy") || tries >= BUSY_TRIES {
+                return Ok(answer);
+            }
+            tries += 1;
+            let wait = answer.header("retry-after").and_then(|after| after.parse::<u64>().ok()).unwrap_or(1).min(BUSY_WAIT_MOST);
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+        }
     }
 
     // --- Before signing in ------------------------------------------------------------------------------------------------
@@ -277,6 +331,85 @@ impl<'a> KemApi<'a> {
         let answer = self.json_post("/auth/opaque/finish", &body, Mode::Proof)?;
         if answer.status == 401 {
             // A wrong password at this step: the server checked KE3
+            return Err(Problem::CannotOpen);
+        }
+        if !answer.ok() {
+            return Err(answer.problem());
+        }
+        signed_in(&answer.json()?)
+    }
+
+    /// The first message of a sign-in with either protocol: `opaque1`'s request where this device may still send it, and one
+    /// `opaque2` request for every epoch the server offers
+    pub fn sign_in_start(&mut self, email: &str, opaque1: Option<&[u8]>, attempts: &[Value]) -> Result<SignInStarted, Problem> {
+        let mut body = json!({"email": email, "attempts": attempts});
+        if let Some(request) = opaque1 {
+            body["opaque1Request"] = json!(b64_encode(request));
+        }
+        let answer = self.patient("/v2/auth/sign-in/start", &body, Mode::Proof)?;
+        match (answer.status, answer.slug.as_deref()) {
+            (404 | 405, _) => return Ok(SignInStarted::NoSuchRoute),
+            (409, Some("sign-in-keys-changed")) => return Ok(SignInStarted::KeysChanged),
+            _ if !answer.ok() => return Err(answer.problem()),
+            _ => {}
+        }
+        let body = answer.json()?;
+        let login_state = text_of(&body, "loginState", 16 * 1024)?;
+        let response = match (opaque1, body.get("opaque1Response")) {
+            (Some(_), Some(_)) => Some(bytes_of(&body, "opaque1Response")?),
+            (None, None) => None,
+            _ => return Err(Problem::BadResponse),
+        };
+        let mut answers = Vec::new();
+        for entry in body.get("answers").and_then(Value::as_array).filter(|answers| answers.len() == attempts.len()).ok_or(Problem::BadResponse)? {
+            let epoch = entry.get("epoch").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).ok_or(Problem::BadResponse)?;
+            let mut response = Vec::with_capacity(opaque2::LOGIN_RESPONSE);
+            for name in ["serverNonce", "ctE", "ctC", "sealedOprfAndEnvelope", "serverMac"] {
+                response.extend_from_slice(&bytes_of(entry, name)?);
+            }
+            if response.len() != opaque2::LOGIN_RESPONSE {
+                return Err(Problem::BadResponse);
+            }
+            answers.push(SignInAnswer { epoch, response });
+        }
+        Ok(SignInStarted::Answered { login_state, opaque1: response, answers })
+    }
+
+    /// The last message of a combined sign-in. A lost connection is `Problem::Net`, after which the state may be spent.
+    pub fn sign_in_finish(&mut self, body: &Value) -> Result<SignInFinished, Problem> {
+        let answer = self.patient("/v2/auth/sign-in/finish", body, Mode::Proof)?;
+        match (answer.status, answer.slug.as_deref()) {
+            (401, Some("unauthorized")) => return Ok(SignInFinished::Refused),
+            (400, Some("invalid-request")) => return Ok(SignInFinished::StateGone),
+            _ if !answer.ok() => return Err(answer.problem()),
+            _ => {}
+        }
+        let body = answer.json()?;
+        let identity = body.get("identity").ok_or(Problem::BadResponse)?;
+        let identity = Identity { public_key: bytes_of(identity, "publicKey")?, mac: bytes_of(identity, "mac")? };
+        let move_grant = grant_of(&body);
+        Ok(SignInFinished::Answered { signed: signed_in(&body)?, identity, move_grant })
+    }
+
+    /// `opaque2`'s sign-in on its own, to one epoch: what a password is re-checked with, and all a server from before the
+    /// combined sign-in has. The answer and the login state.
+    pub fn login2_start(&mut self, email: &str, request: &[u8]) -> Result<(Vec<u8>, String), Problem> {
+        let part = |from: usize, to: usize| b64_encode(&request[from..to]);
+        let epoch = u32::from_be_bytes(request[..4].try_into().expect("a login request"));
+        let body = json!({"email": email, "epoch": epoch, "clientNonce": part(4, 36), "ctS": part(36, 1636), "ephCPk": part(1636, 3236), "sealedOprfReq": part(3236, 3296)});
+        let answer = self.patient("/v2/auth/login/start", &body, Mode::Proof)?;
+        if !answer.ok() {
+            return Err(answer.problem());
+        }
+        let body = answer.json()?;
+        Ok((bytes_of(&body, "response")?, text_of(&body, "loginState", 16 * 1024)?))
+    }
+
+    /// The last message of that sign-in
+    pub fn login2_finish(&mut self, email: &str, login_state: &str, finalization: &[u8], device: &Value) -> Result<SignedIn, Problem> {
+        let body = json!({"email": email, "loginState": login_state, "finalization": b64_encode(finalization), "device": device});
+        let answer = self.patient("/v2/auth/login/finish", &body, Mode::Proof)?;
+        if answer.status == 401 && answer.slug.as_deref() == Some("unauthorized") {
             return Err(Problem::CannotOpen);
         }
         if !answer.ok() {
@@ -361,6 +494,18 @@ impl<'a> KemApi<'a> {
             return Err(Expired::Problem(answer.problem()));
         }
         answer.json().map_err(Expired::Problem)
+    }
+
+    // --- The account's move to the stronger sign-in (`opaque2-pq-spec.md` 4.10) -----------------------------------------------
+
+    /// One step of a move, with the access token. Token mode: a token that ran out is `Expired::Token`.
+    pub fn move_step(&mut self, step: &'static str, body: &Value) -> Result<Answer, Expired> {
+        let path = match step {
+            "start" => "/v2/account/sign-in/start",
+            "prove" => "/v2/account/sign-in/prove",
+            _ => "/v2/account/sign-in/commit",
+        };
+        self.authed("POST", path, Some(serde_json::to_vec(body).map_err(|_| Expired::Problem(Problem::BadResponse))?))
     }
 
     // --- The reports' routes (docs/security-reports.md of kemlock-core, section 9) -----------------------------------------------
@@ -542,6 +687,8 @@ pub struct Tokens {
     pub expires_in: i64,
     pub user_id: String,
     pub device_id: String,
+    /// With the tokens of a second step: the grant of a move of the account's sign-in
+    pub move_grant: Option<String>,
 }
 
 pub enum SignedIn {
@@ -562,7 +709,21 @@ fn tokens(body: &Value) -> Result<Tokens, Problem> {
         expires_in,
         user_id: text("userId").filter(|id| api::is_uuid(id)).ok_or(Problem::BadResponse)?.to_string(),
         device_id: text("deviceId").filter(|id| api::is_uuid(id)).ok_or(Problem::BadResponse)?.to_string(),
+        move_grant: grant_of(body),
     })
+}
+
+fn grant_of(body: &Value) -> Option<String> {
+    body.get("moveGrant").and_then(Value::as_str).filter(|grant| !grant.is_empty() && grant.len() <= 8192).map(str::to_string)
+}
+
+/// A base64url member, of an answer's size at most
+pub fn bytes_of(body: &Value, name: &str) -> Result<Vec<u8>, Problem> {
+    body.get(name).and_then(Value::as_str).filter(|text| text.len() <= 16 * 1024).and_then(|text| b64_decode(text).ok()).ok_or(Problem::BadResponse)
+}
+
+fn text_of(body: &Value, name: &str, most: usize) -> Result<String, Problem> {
+    body.get(name).and_then(Value::as_str).filter(|text| !text.is_empty() && text.len() <= most).map(str::to_string).ok_or(Problem::BadResponse)
 }
 
 fn signed_in(body: &Value) -> Result<SignedIn, Problem> {

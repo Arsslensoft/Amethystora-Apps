@@ -22,7 +22,7 @@ use crate::kemlock::sync::api::unix_now;
 use crate::kemlock::sync::dpop::DpopKey;
 use crate::kemlock::sync::engine::{self, Input};
 use crate::kemlock::sync::fake::{self, FakeKemlock};
-use crate::kemlock::sync::signin::{self, Attempt, Connected, Second, Start, Step};
+use crate::kemlock::sync::signin::{self, Attempt, Connected, Memory, Second, Start, Step};
 
 pub const EMAIL: &str = "sam@example.test";
 pub const PASSWORD: &str = "a master password for tests";
@@ -48,6 +48,8 @@ pub struct Tweak {
     pub start: Option<Start>,
     pub pinned: Option<KdfParams>,
     pub device_id: Option<String>,
+    /// What is remembered of the server and account: nothing, unless a test says so
+    pub memory: RefCell<Memory>,
 }
 
 impl Tweak {
@@ -63,6 +65,7 @@ impl Tweak {
             pinned: self.pinned,
             device_id: self.device_id.as_deref(),
             dpop: key,
+            memory: &self.memory,
         }
     }
 }

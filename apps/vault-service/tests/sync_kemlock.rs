@@ -1276,3 +1276,48 @@ fn a_move_is_never_made_from_an_account_a_secret_key_was_used_for() {
     }
     assert_eq!(rig.kem.lock().unwrap().seen.len(), seen, "the server heard nothing");
 }
+
+#[test]
+fn the_servers_identity_is_remembered_after_the_connection_ends_and_only_the_person_takes_it_away() {
+    let rig = rig("kem-identity", Settings::default());
+    rig.set_up();
+    rig.kem.lock().unwrap().combine();
+    assert_eq!(rig.connect()["ok"], json!(true));
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+    until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    rig.kem.lock().unwrap().new_identity();
+    let answer = rig.connect();
+    assert_eq!(answer["problem"], json!("server-changed"), "{answer}");
+    let mut again = rig.connection_request();
+    again["server_set_up_again"] = json!(true);
+    let answer = rig.talk().ask(again);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(rig.outside.said.lock().unwrap().asked.last().unwrap().message, say::SYNC_SET_UP_AGAIN);
+}
+
+#[test]
+fn an_account_that_moved_is_signed_in_the_older_way_again_only_once_the_person_says_the_server_was_restored() {
+    let rig = rig("kem-restored", Settings::default());
+    rig.set_up();
+    {
+        let mut server = rig.kem.lock().unwrap();
+        server.combine();
+        server.combined_mut().moves = true;
+    }
+    assert_eq!(rig.connect()["ok"], json!(true));
+    assert!(rig.kem.lock().unwrap().record2_of(EMAIL).is_some(), "the account moved");
+    rig.synced();
+    rig.settle();
+    assert_eq!(rig.ask(json!({"op": "sync-off"}))["ok"], json!(true));
+    until(|| (rig.status()["connected"] == json!(false)).then_some(()));
+    rig.kem.lock().unwrap().restore_before_move(EMAIL);
+    let answer = rig.connect();
+    assert_eq!(answer["problem"], json!("wrong-password-pinned"), "{answer}");
+    let mut restored = rig.connection_request();
+    restored["server_restored"] = json!(true);
+    let answer = rig.talk().ask(restored);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(rig.outside.said.lock().unwrap().asked.last().unwrap().message, say::SYNC_RESTORED);
+}

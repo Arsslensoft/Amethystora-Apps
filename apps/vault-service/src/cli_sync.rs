@@ -129,6 +129,11 @@ fn problem_text(args: &Args, answer: &Value) -> String {
     let fallback = match name {
         "move-secret-key-account" => "This is a Klavidor account that uses a Secret Key, not an old Vaultwarden server. Nothing was sent.".to_string(),
         "secret-key-needed" => "This vault has used a Secret Key for this account, so it is needed again. It's in your Recovery Kit or in Klavidor on another device. Run this again in a terminal and type it when asked. If the account no longer has one, add one in the web vault first.".to_string(),
+        "server-changed" => "This server is not the one this vault signed in to before: its identity has changed, so the vault stopped. If you, or the person who runs it, set it up again, choose This server was set up again.".to_string(),
+        "sign-in-downgrade" => "This server offers only an older sign-in than this vault used for this account. If it was just restored from a backup, choose Server was restored.".to_string(),
+        "wrong-password-pinned" => "Wrong email or password. If your server was just restored from a backup, choose Server was restored.".to_string(),
+        "sign-in-keys-changed" => "The server's sign-in keys changed. Try again in a few minutes.".to_string(),
+        "keys-older" => "The server handed out older keys for this account than this vault has seen, so nothing was opened. Check with whoever runs the server.".to_string(),
         _ => format!("It did not work: {name}"),
     };
     let mut text = said(args, &format!("say-problem-{name}"), &fallback, &[("n", &answer["count"].to_string())]);
@@ -594,6 +599,21 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
                 request["new_device"] = json!(typed.as_str());
                 break;
             },
+            // What weakens the protection is offered to a person at a terminal, once, and the service asks again before it does it
+            word @ ("server-changed" | "sign-in-downgrade" | "wrong-password-pinned") if !moving && std::io::stdin().is_terminal() && request.get("server_restored").is_none() && request.get("server_set_up_again").is_none() => {
+                let again = word == "server-changed";
+                eprintln!("{}", problem_text(args, &answer));
+                let typed = if again {
+                    kept(&mut talk, || plain(&said(args, "say-sync-set-up-again", "This server was set up again: type yes if you, or the person who runs it, did that, or press Enter to stop: ", &[])))
+                } else {
+                    eprintln!("{}", said(args, "say-sync-restored-warning", "Only continue if you, or the person who runs this server, restored it. If someone is pretending to be your server, continuing makes your password easier to attack.", &[]));
+                    kept(&mut talk, || plain(&said(args, "say-sync-restored", "Server was restored: type yes if it was, or press Enter to stop: ", &[])))
+                };
+                if typed.as_deref() != Some("yes") {
+                    return Err(refusal_code(&answer));
+                }
+                request[if again { "server_set_up_again" } else { "server_restored" }] = json!(true);
+            }
             _ => {
                 eprintln!("{}", problem_text(args, &answer));
                 if let Some(account) = answer["kept_key_of"].as_object() {
@@ -602,7 +622,7 @@ fn sign_in(args: &Args, moving: bool) -> Result<(), u8> {
                     eprintln!("{}", said(args, "say-sync-other-account", "This vault is connected to {account}. For another account, disconnect first.", &[("account", &account)]));
                 } else if answer["with_secret_key"] == json!(true) {
                     eprintln!("{}", said(args, "say-sync-secret-key-refused", "The Secret Key may be the wrong one, or may have been replaced on another device.", &[]));
-                } else if !moving && request.get("secret_key").is_none() && answer["problem"] == json!(amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_OR_SERVER) {
+                } else if !moving && request.get("secret_key").is_none() && [amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_OR_SERVER, amethystora_vault_core::kemlock::sync::word::WRONG_PASSWORD_PINNED].iter().any(|word| answer["problem"] == json!(word)) {
                     eprintln!("{}", said(args, "say-sync-secret-key-maybe", "If your account has a Secret Key, it is needed too.", &[]));
                 }
                 return Err(refusal_code(&answer));

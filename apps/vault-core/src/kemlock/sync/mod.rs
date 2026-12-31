@@ -9,6 +9,7 @@
 //! to it.
 
 pub mod account;
+pub mod account_move;
 pub mod api;
 pub mod dpop;
 pub mod engine;
@@ -46,6 +47,16 @@ pub mod word {
     pub const ACCOUNT_REFUSED: &str = "account-refused";
     /// OPAQUE did not verify: a wrong password, or not the server that was set up
     pub const WRONG_PASSWORD_OR_SERVER: &str = "wrong-password-or-server";
+    /// The same on a vault that signed in to this account with the stronger sign-in: the server may have been restored
+    pub const WRONG_PASSWORD_PINNED: &str = "wrong-password-pinned";
+    /// The server's identity is not the one this vault remembers for its address
+    pub const SERVER_CHANGED: &str = "server-changed";
+    /// The server offers only an older sign-in than this vault used for this account
+    pub const SIGN_IN_DOWNGRADE: &str = "sign-in-downgrade";
+    /// The server's sign-in keys changed twice during one sign-in
+    pub const SIGN_IN_KEYS_CHANGED: &str = "sign-in-keys-changed";
+    /// The account's signing keys are older than ones this vault has seen for it
+    pub const KEYS_OLDER: &str = "keys-older";
     /// The server's keys for the account do not check out (the bundle's signature, its id, its keys)
     pub const KEYS_INVALID: &str = "keys-invalid";
     /// Items under another key version than the one connected

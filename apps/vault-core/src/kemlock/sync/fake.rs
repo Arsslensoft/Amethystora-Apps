@@ -64,6 +64,9 @@ use crate::sync::api::{Http, NetFailure, Problem, Request, Response};
 use super::account::{self, Account};
 use super::dpop;
 
+mod combined;
+pub use combined::Combined;
+
 pub const BASE: &str = "https://kemlock.example.test";
 pub const TOTP_CODE: &str = "123456";
 pub const EMAIL_CODE: &str = "246810";
@@ -122,6 +125,12 @@ pub enum Attack {
     ManifestMissing,
     /// The manifest is served with a signature that is not the signer's
     ManifestBadSignature,
+    /// The next combined start is refused as if the server's keys changed
+    SignInKeysChanged,
+    /// The next combined finish finds its login state gone
+    LoginStateGone,
+    /// The next combined finish answers an identity its MAC does not prove
+    ForeignIdentity,
     /// An item is served under another kind
     Relabel { item: String, kind: String },
     /// An item is served as a tombstone that still carries its ciphertext
@@ -264,6 +273,10 @@ pub struct FakeAccount {
     pub kdf: KdfParams,
     pub salt: Vec<u8>,
     record: Option<ServerRegistration<Suite>>,
+    /// The `opaque2` record and its epoch, once the account moved
+    pub record2: Option<(u32, Vec<u8>)>,
+    /// The wrap of the root key from before the move: what a restored server has
+    wrap_before: Option<Vec<u8>>,
     /// 0 until the account has Kemlock keys
     pub key_version: u32,
     pub root: Option<RootKey>,
@@ -459,6 +472,8 @@ pub struct FakeKemlock {
     pub real_argon2: bool,
     /// What `GET /kem/v1/config` says instead, for a server that is not one
     pub config_override: Option<(u16, Value)>,
+    /// The sign-in with either protocol (`combine`); without it the server is from before it
+    combined: Option<Combined>,
     attacks: Vec<Attack>,
     /// The cursor the last page with more to come handed out (GoneAfterAPage)
     more_cursor: Option<String>,
@@ -489,6 +504,7 @@ impl FakeKemlock {
             down: None,
             real_argon2: false,
             config_override: None,
+            combined: None,
             attacks: Vec::new(),
             more_cursor: None,
             setup: ServerSetup::<Suite>::new(&mut Kernel),
@@ -575,6 +591,8 @@ impl FakeKemlock {
             kdf: DEFAULT_PARAMS,
             salt,
             record: None,
+            record2: None,
+            wrap_before: None,
             key_version: 0,
             root: None,
             wrapped_root_key: Vec::new(),
@@ -903,6 +921,10 @@ impl FakeKemlock {
         if request.body.len() > 2 * 1024 * 1024 && !path.contains("/files/") {
             return Err(Reply::problem(413, "payload-too-large", "the body is over 2 MiB"));
         }
+        if let Some(rest) = path.strip_prefix("/kem/v2/") {
+            let segments: Vec<&str> = rest.split('/').collect();
+            return self.route_v2(request, path, &segments);
+        }
         let Some(kem) = path.strip_prefix("/kem/v1/") else { return Err(Reply::problem(404, "not-found", "no such route")) };
         let segments: Vec<&str> = kem.split('/').collect();
         match (request.method, segments.as_slice()) {
@@ -1025,7 +1047,9 @@ impl FakeKemlock {
             _ => None,
         });
         let params = lowered.unwrap_or(params);
-        Ok(Reply::json(200, json!({"kdf": {"memoryKib": params.memory_kib, "iterations": params.iterations, "parallelism": params.parallelism, "salt": b64_encode(&salt)}})))
+        let mut body = json!({"kdf": {"memoryKib": params.memory_kib, "iterations": params.iterations, "parallelism": params.parallelism, "salt": b64_encode(&salt)}});
+        self.combined_prelogin(&mut body, email);
+        Ok(Reply::json(200, body))
     }
 
     fn methods(&mut self, request: &Request) -> R<Reply> {
@@ -1049,7 +1073,7 @@ impl FakeKemlock {
         }
         let ke1 = CredentialRequest::deserialize(&bytes(&body, "request")?).map_err(|_| Reply::bad("not an OPAQUE request"))?;
         let id = opaque::credential_identifier(email);
-        let record = self.find(&id).and_then(|at| self.accounts[at].record.clone());
+        let record = self.find(&id).filter(|at| self.accounts[*at].record2.is_none()).and_then(|at| self.accounts[at].record.clone());
         let params = ServerLoginParameters { context: Some(opaque::CONTEXT), identifiers: Default::default() };
         let started = ServerLogin::start(&mut Kernel, &self.setup, record, ke1, id.as_bytes(), params).map_err(|_| Reply::bad("OPAQUE did not start"))?;
         let mut random = [0u8; 18];
@@ -1217,7 +1241,8 @@ impl FakeKemlock {
         self.accounts[at].second_failures = 0;
         let challenge = text(&body, "challenge")?.to_string();
         let device = self.challenges.remove(&challenge).map(|c| c.device).unwrap_or_default();
-        Ok(Reply::json(200, self.issue(at, &jkt, &device)))
+        let tokens = self.issue(at, &jkt, &device);
+        Ok(Reply::json(200, self.after_step(at, &challenge, tokens)))
     }
 
     fn two_factor(&mut self, request: &Request, path: &str, method: &str) -> R<Reply> {
@@ -1251,7 +1276,8 @@ impl FakeKemlock {
         }
         let challenge = text(&body, "challenge")?.to_string();
         let device = self.challenges.remove(&challenge).map(|c| c.device).unwrap_or_default();
-        Ok(Reply::json(200, self.issue(at, &jkt, &device)))
+        let tokens = self.issue(at, &jkt, &device);
+        Ok(Reply::json(200, self.after_step(at, &challenge, tokens)))
     }
 
     fn token(&mut self, request: &Request, path: &str) -> R<Reply> {
@@ -1308,13 +1334,15 @@ impl FakeKemlock {
         if account.key_version == 0 {
             return Err(Reply::problem(404, "not-found", "the account has no keys"));
         }
-        Ok(Reply::json(
-            200,
-            json!({"keyVersion": account.key_version,
+        let mut body = json!({"keyVersion": account.key_version,
                    "kdf": {"memoryKib": account.kdf.memory_kib, "iterations": account.kdf.iterations, "parallelism": account.kdf.parallelism, "salt": b64_encode(&account.salt)},
                    "wrappedRootKey": b64_encode(&account.wrapped_root_key), "publicBundle": b64_encode(&account.public_bundle),
-                   "bundleSignature": b64_encode(&account.bundle_signature), "sealedPrivateKeys": b64_encode(&account.sealed_private_keys)}),
-        ))
+                   "bundleSignature": b64_encode(&account.bundle_signature), "sealedPrivateKeys": b64_encode(&account.sealed_private_keys)});
+        if self.combined.is_some() {
+            body["authProtocolVersion"] = json!(if account.record2.is_some() { 2 } else { 1 });
+            body["opaqueEpoch"] = json!(account.record2.as_ref().map_or(1, |(epoch, _)| *epoch));
+        }
+        Ok(Reply::json(200, body))
     }
 
     // --- Items ----------------------------------------------------------------------------------------------------------------

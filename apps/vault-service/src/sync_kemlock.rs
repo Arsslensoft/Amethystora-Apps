@@ -5,6 +5,7 @@
 //! Everything else is `sync.rs`'s: the hub that says when a run starts, the thread it runs on, the slices its result is put in
 //! place in. A Kemlock run is the same `Outcome`, with a little more for the connection to keep (`News`).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -22,7 +23,7 @@ use amethystora_vault_core::kemlock::conv::b64_encode;
 use amethystora_vault_core::kemlock::master::KdfParams;
 use amethystora_vault_core::kemlock::sync::api::KemApi;
 use amethystora_vault_core::kemlock::sync::dpop::DpopKey;
-use amethystora_vault_core::kemlock::sync::signin::{self, Attempt as SignIn, Connected, Pending, Prompt, Second, Start, Step};
+use amethystora_vault_core::kemlock::sync::signin::{self, Attempt as SignIn, Connected, Memory, Pending, Prompt, Second, Start, Step};
 use amethystora_vault_core::kemlock::{Key, SecretKey};
 use amethystora_vault_core::sync::address::Server;
 use amethystora_vault_core::sync::api::{Http, KdfProblem, Problem};
@@ -160,6 +161,8 @@ pub struct KemAttempt<'a> {
     pub device_id: Option<&'a str>,
     /// What a login kept while the email's code was typed
     pub pending: Option<Box<Pending>>,
+    /// What the vault remembers of this server and account, updated as the sign-in learns it
+    pub memory: &'a RefCell<Memory>,
 }
 
 pub enum KemStep {
@@ -191,6 +194,7 @@ pub fn connect(http: &mut dyn Http, attempt: KemAttempt<'_>, exe: &Path) -> KemS
                 pinned: attempt.pinned,
                 device_id: attempt.device_id,
                 dpop: &dpop,
+                memory: attempt.memory,
             };
             signin::sign_in(http, &sign, &derive)
         }

@@ -1,0 +1,164 @@
+//! Signing in to a server that offers both sign-ins (`opaque2-pq-spec.md` 4): which one runs, the move, what is remembered of the
+//! server, and what never happens to an account that used the stronger one.
+
+use std::cell::RefCell;
+
+use serde_json::Value;
+
+use super::common::*;
+use crate::kemlock::sync::dpop::DpopKey;
+use crate::kemlock::sync::fake::{self, Attack, FakeKemlock, TOTP_CODE};
+use crate::kemlock::sync::signin::{self, Memory, Step};
+use crate::kemlock::sync::word;
+use crate::sync::api::Problem;
+
+fn both(moves: bool) -> FakeKemlock {
+    let mut server = server();
+    server.combine();
+    server.combined_mut().moves = moves;
+    server
+}
+
+/// A sign-in of a vault that remembers `memory`, which is updated whatever it comes to
+fn remembering(server: &mut FakeKemlock, memory: &mut Memory, tweak: impl FnOnce(&mut Tweak)) -> Result<Step, Problem> {
+    let mut tweaked = Tweak { memory: RefCell::new(memory.clone()), ..Tweak::default() };
+    tweak(&mut tweaked);
+    let address = server.server();
+    let key = DpopKey::generate();
+    server.seen.clear();
+    let result = signin::sign_in(server, &tweaked.attempt(&address, EMAIL, PASSWORD, &key), &fake::derive);
+    *memory = tweaked.memory.into_inner();
+    result
+}
+
+fn stopped(server: &mut FakeKemlock, memory: &mut Memory) -> Problem {
+    match remembering(server, memory, |_| {}) {
+        Err(problem) => problem,
+        Ok(_) => panic!("signed in"),
+    }
+}
+
+/// The bodies of the combined starts of the last sign-in
+fn starts(server: &FakeKemlock) -> Vec<Value> {
+    server.seen.iter().filter(|seen| seen.path().ends_with("/auth/sign-in/start")).map(|seen| serde_json::from_str(&seen.body).expect("JSON")).collect()
+}
+
+#[test]
+fn an_account_on_the_older_sign_in_signs_in_in_one_exchange_and_the_identity_is_remembered() {
+    let mut server = both(false);
+    let mut memory = Memory::default();
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(memory, Memory { identity: Some(server.identity_public()), strong: false, sig2: false });
+    let sent = starts(&server);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].get("opaque1Request").is_some());
+    assert_eq!(sent[0]["attempts"].as_array().unwrap().len(), 1);
+    assert_eq!(server.requests_to("/auth/opaque/"), 0);
+}
+
+#[test]
+fn a_granted_sign_in_moves_the_account_and_the_older_sign_in_is_never_asked_for_again() {
+    let mut server = both(true);
+    let mut memory = Memory::default();
+    let first = connected(remembering(&mut server, &mut memory, |_| {}));
+    assert!(server.record2_of(EMAIL).is_some(), "the account moved");
+    assert!(memory.strong);
+    let again = connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(again.root.as_bytes(), first.root.as_bytes());
+    assert!(starts(&server)[0].get("opaque1Request").is_none());
+}
+
+#[test]
+fn a_move_is_made_after_a_second_step_too() {
+    let mut server = both(true);
+    server.account_mut(EMAIL).totp = Some(TOTP_CODE.into());
+    let mut memory = Memory::default();
+    connected(remembering(&mut server, &mut memory, |t| t.second = Some(("totp".into(), TOTP_CODE.into()))));
+    assert!(server.record2_of(EMAIL).is_some());
+    assert!(memory.strong);
+}
+
+#[test]
+fn an_account_another_device_moved_opens_under_an_older_epoch() {
+    let mut server = both(false);
+    server.move_to_opaque2(EMAIL, None);
+    server.new_epoch();
+    let mut memory = Memory::default();
+    let done = connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(done.root.as_bytes(), server.account(EMAIL).root.as_ref().unwrap().as_bytes());
+    assert_eq!(starts(&server)[0]["attempts"].as_array().unwrap().len(), 2);
+    assert!(memory.strong);
+}
+
+#[test]
+fn a_server_with_another_identity_is_sent_no_password_exchange() {
+    let mut server = both(false);
+    let mut memory = Memory::default();
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    server.new_identity();
+    let before = memory.clone();
+    assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::SERVER_CHANGED));
+    assert_eq!(memory, before);
+    assert_eq!(starts(&server).len(), 0);
+}
+
+#[test]
+fn an_identity_the_server_does_not_prove_is_not_remembered() {
+    let mut server = both(true);
+    server.attack(Attack::ForeignIdentity);
+    let mut memory = Memory::default();
+    assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::SERVER_CHANGED));
+    assert_eq!(memory, Memory::default());
+    assert!(server.record2_of(EMAIL).is_none(), "nothing was moved");
+}
+
+#[test]
+fn a_moved_account_uses_opaque2_on_a_rolled_back_server_and_nothing_older() {
+    let mut server = both(true);
+    let mut memory = Memory::default();
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    server.combined_mut().rolled_back = true;
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(server.requests_to("/auth/opaque/"), 0);
+    // Another identity on such a server is no proof at all
+    server.new_identity();
+    assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::SIGN_IN_DOWNGRADE));
+    assert_eq!(server.requests_to("/login/"), 0);
+}
+
+#[test]
+fn a_moved_account_is_never_sent_to_a_server_from_before_the_stronger_sign_in() {
+    let mut old = server();
+    let mut memory = Memory { identity: None, strong: true, sig2: false };
+    assert_eq!(stopped(&mut old, &mut memory), Problem::Kemlock(word::SIGN_IN_DOWNGRADE));
+    assert_eq!(old.requests_to("/auth/opaque/"), 0);
+}
+
+#[test]
+fn a_restored_server_is_signed_in_to_only_after_the_proof_is_forgotten() {
+    let mut server = both(true);
+    let mut memory = Memory::default();
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    server.restore_before_move(EMAIL);
+    assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::WRONG_PASSWORD_PINNED));
+    assert!(starts(&server)[0].get("opaque1Request").is_none());
+    // What "Server was restored" forgets
+    memory.strong = false;
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    assert!(memory.strong, "moved again");
+}
+
+#[test]
+fn a_start_is_repeated_once_and_never_in_a_loop() {
+    let mut server = both(false);
+    server.attack(Attack::SignInKeysChanged);
+    let mut memory = Memory::default();
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    server.attack(Attack::SignInKeysChanged);
+    server.attack(Attack::SignInKeysChanged);
+    assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::SIGN_IN_KEYS_CHANGED));
+    assert_eq!(starts(&server).len(), 2);
+    server.attack(Attack::LoginStateGone);
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(starts(&server).len(), 2);
+}
