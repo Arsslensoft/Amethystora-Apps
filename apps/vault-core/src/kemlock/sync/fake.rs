@@ -135,6 +135,8 @@ pub enum Attack {
     SignInKeysChanged,
     /// The next combined finish finds its login state gone
     LoginStateGone,
+    /// The next combined finish is refused, as when another device moved the account just before it
+    FinishRefused,
     /// The next combined finish answers an identity its MAC does not prove
     ForeignIdentity,
     /// The next combined finish answers no identity

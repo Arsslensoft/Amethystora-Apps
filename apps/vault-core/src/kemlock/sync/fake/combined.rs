@@ -240,6 +240,9 @@ impl FakeKemlock {
         let jkt = self.proof(request, path, None)?;
         let body = body_of(request, &["email", "loginState", "protocol", "epoch", "finalization", "deviceMac", "device"])?;
         let state = text(&body, "loginState")?.to_string();
+        if self.take_attack(|a| matches!(a, super::Attack::FinishRefused)).is_some() {
+            return Err(Reply::problem(401, "unauthorized", "the account changed"));
+        }
         if self.take_attack(|a| matches!(a, super::Attack::LoginStateGone)).is_some() {
             return Err(Reply::bad("the login state was already used"));
         }

@@ -366,6 +366,13 @@ fn password_exchange(api: &mut KemApi<'_>, attempt: &Attempt<'_>, auth: &Key, de
         }
         let (signed, identity, move_grant) = match api.sign_in_finish(&body) {
             Ok(SignInFinished::Answered { signed, identity, move_grant }) => (signed, identity, move_grant),
+            // The password had proved right before this was sent, so the account changed since: another device moved it, or
+            // replaced its password. Once more from the start
+            Ok(SignInFinished::Refused) if !started_over => {
+                started_over = true;
+                prelogin = api.prelogin(attempt.email)?;
+                continue;
+            }
             Ok(SignInFinished::Refused) => return Err(wrong_password(memory)),
             // The login state may have run out, or been spent by a finish whose answer was lost: once more from the start
             Ok(SignInFinished::StateGone) if !started_over => {

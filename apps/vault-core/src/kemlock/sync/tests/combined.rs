@@ -250,6 +250,13 @@ fn a_start_is_repeated_once_and_never_in_a_loop() {
     server.attack(Attack::LoginStateGone);
     connected(remembering(&mut server, &mut memory, |_| {}));
     assert_eq!(starts(&server).len(), 2);
+    server.attack(Attack::FinishRefused);
+    connected(remembering(&mut server, &mut memory, |_| {}));
+    assert_eq!(starts(&server).len(), 2);
+    server.attack(Attack::FinishRefused);
+    server.attack(Attack::FinishRefused);
+    assert_eq!(stopped(&mut server, &mut memory), Problem::Kemlock(word::WRONG_PASSWORD_OR_SERVER));
+    assert_eq!(starts(&server).len(), 2);
 }
 
 #[test]
