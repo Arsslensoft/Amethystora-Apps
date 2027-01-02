@@ -159,7 +159,7 @@ jobs:
       - name: The workflows (zizmor)
         env:
           BASE: ${{ steps.range.outputs.base }}
-          ZIZMOR_VERSION: 1.33.1
+          ZIZMOR_VERSION: 1.34.0
         run: |
           mkdir "${RUNNER_TEMP}/base"
           git archive "${BASE}" .github | tar -x -C "${RUNNER_TEMP}/base"
